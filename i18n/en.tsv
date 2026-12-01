@@ -1,0 +1,292 @@
+# English UI texts. key<TAB>text. Plurals: .one .other
+count.files.one	{n} file
+count.files.other	{n} files
+count.items.one	{n} item
+count.items.other	{n} items
+count.archives.one	{n} archive
+count.archives.other	{n} archives
+basket.name	Basket {k}
+basket.name_gen	Basket {k}
+do.copy	Copy {things} {from} {to}{opt}
+do.move	Move {things} {from} {to}{opt}
+from.folder	from the folder {name}
+from.basket	from {basket}
+to.here	here
+to.folder	into the folder {name}
+opt.none	
+opt.skip_same	, skip same names
+opt.replace_same	 and replace same names
+opt.named	 named {name}
+do.sync	Sync the folder {src} into the folder {dst}
+do.sync_delete	Sync the folder {src} into the folder {dst} and delete what is extra here
+do.with_overwrite_newer	{base} and overwrite newer files
+do.open_one	Open {name}
+do.open_many	Open {things}
+do.filter	Select {what} in this panel
+do.filter_enter	Open the folder {name} and select {what}
+filter.images.acc	pictures
+filter.videos.acc	videos
+filter.music.acc	music
+filter.documents.acc	documents
+filter.archives.acc	archives
+filter.folders.acc	folders
+filter.today.acc	files changed today
+filter.week.acc	files from this week
+filter.year.acc	files from this year
+filter.older.acc	files older than a year
+filter.large.acc	large files
+filter.huge.acc	huge files
+filter.ext.acc	all .{ext} files
+filter.images	Pictures
+filter.videos	Videos
+filter.music	Music
+filter.documents	Documents
+filter.archives	Archives
+filter.folders	Folders
+filter.today	Today
+filter.week	This week
+filter.year	This year
+filter.older	Older than a year
+filter.large	Large
+filter.huge	Huge
+filter.large.long	Large (over 100 MB)
+filter.huge.long	Huge (over 1 GB)
+do.flat	Show all files from here down in one list
+do.flat_enter	Show everything in the folder {name} flat
+do.star	Add the folder {name} to favourites
+do.shelve_one	Shelve {name} {into}
+do.shelve	Shelve {things} {into}
+into.basket	into {basket}
+into.new_basket	into a new basket
+do.show_shelf	Show the shelf
+do.newfolder_here	Create a new folder here{opt}
+do.newfolder_in	Create a new folder in the folder {name}{opt}
+do.rename	Rename {name}
+do.pack	Pack {things} into {archive}
+do.pack_one	Pack {name} into {archive}
+do.with_other_panel	{base} in the other panel
+do.with_trash_originals	{base} and put the originals in the trash
+do.unpack_own	Unpack into the folder {name}
+do.unpack_here	Unpack {name} right here
+do.unpack_many	Unpack {things}
+do.with_opt	{base}{opt}
+do.with_trash_archive	{base} and put the archive in the trash
+do.trash_one	Put {name} in the trash
+do.trash	Put {things} in the trash
+do.unshelve	Take {things} out of {basket}
+do.remove_place	Remove {name} from places
+do.perms	Set permissions {how}: {things}
+do.owner	Change owner to {how}: {things}
+do.with_recursive	{base}, including folder contents
+do.place_to	Open {name} in this panel
+do.place_new_tab	Open {name} in a new tab
+do.move_fav	Move here
+do.move_tab	Move the tab to this panel
+do.reorder_tab	Move the tab here
+do.basket_to_panel	Open {basket} in this panel
+do.basket_to_shelf	Put {basket} back on the shelf
+do.remove_chip	Remove the filter
+hint.mark_other_first	Select files in the other panel first.
+hint.basket_not_folder	A basket is not a folder. You can only copy and move into a folder.
+hint.already_here	The files are already in this folder.
+hint.into_self	A folder cannot go into itself.
+hint.sync_folders_only	Sync only works between two folders.
+hint.sync_nested	A folder cannot be synced with its own subfolder.
+hint.readonly	You cannot write here.
+hint.mark_first	Select files first, or drop the command right on a file.
+hint.nothing_to_open	There is nothing to open in this folder.
+hint.mark_archive	Select an archive first, or drop Unpack right on it.
+hint.not_archive	This is not an archive.
+hint.rar	I cannot unpack RAR yet.
+hint.other_readonly	You cannot write to the other panel right now.
+hint.folder_only	This only works in a folder, not in a basket.
+hint.already_shelved	You shelve from folders. This is already in a basket.
+hint.owner_none	Choose a user or a group first.
+hint.drop_in_panel	Drag it into a panel.
+hint.already_fav	This folder is already in favourites.
+hint.basket_first	Drag the basket into a panel first.
+hint.shelf_baskets_only	Only baskets belong on the shelf. Add files with the Shelve command.
+hint.last_folder_tab	At least one folder has to stay in the panel.
+hint.basket_to_panel	Drag the basket into a panel.
+hint.files_dont_drag	Files are not dragged. Take a command and drop it on the target.
+hint.cant_drop	You cannot drop it here.
+hint.later	This comes later.
+hint.cant_remove_place	Home and drives cannot be removed.
+hint.no_ext	This file has no extension.
+hint.same_type_on_file	Drop Same type right on a file.
+hint.rename_on_row	Drop Rename right on a file or folder.
+hint.system_root	This folder cannot be changed including its contents.
+hint.perm_unreadable	This setting takes away your right to read the files.
+hint.name_empty	The name cannot be empty.
+hint.bad_char	The character “{c}” cannot be in a name.
+hint.bad_name	A file cannot have that name.
+hint.name_exists	That name is already here.
+hint.no_such_folder	This folder does not exist.
+notice.copied	Done: copied {things}
+notice.moved	Done: moved {things}
+notice.with	{base} · {extra}
+notice.conflicts_kept.one	1 same name: kept both
+notice.conflicts_kept.other	{n} same names: kept both
+notice.conflicts_skipped.one	1 same name: skipped
+notice.conflicts_skipped.other	{n} same names: skipped
+notice.conflicts_replaced.one	1 same name: replaced
+notice.conflicts_replaced.other	{n} same names: replaced
+notice.missing.one	1 item is not available
+notice.missing.other	{n} items are not available
+notice.trashed	To the trash: {things}
+notice.packed	Packed into {name}
+notice.unpacked_one	Unpacked: {name}
+notice.unpacked	Unpacked: {things}
+notice.folder_created	New folder: {name}
+notice.renamed	Renamed to {name}
+notice.perms	Permissions changed: {things}
+notice.undone	Undone: {what}
+notice.cant_undo	This cannot be undone any more: the files have changed since.
+notice.open_later	In the full app the file opens.
+notice.place_unavailable	This folder is not available right now.
+preset.custom	Custom
+conflict.keep_both	Keep both
+conflict.skip	Skip
+conflict.replace	Replace
+sync.add	Add
+sync.only_new	Only new
+sync.mirror	Mirror
+summary.deletes	{base} · deletes
+summary.trashes	{base} · to trash
+summary.recursive	{base} · contents too
+summary.literal	{text}
+summary.pack	{fmt} · {comp}
+shelve.current	Into the open basket
+shelve.new	Into a new basket
+newfolder.ask	Ask
+newfolder.today	Today's date
+newfolder.yearmonth	Year and month
+newfolder.default_name	New folder
+pack.zip	ZIP
+pack.zip_store	ZIP without compression
+pack.targz	TAR.GZ
+compression.none	none
+compression.fast	fast
+compression.normal	normal
+compression.smallest	smallest
+unpack.own	Into its own folder
+unpack.here	Right here
+unpack.other	Into the other panel
+perm.owner_writes	I change, others read
+perm.only_me	Only me
+perm.group_writes	Group changes too
+perm.executable	Executable
+owner.unchanged	unchanged
+ui.favourites	FAVOURITES
+ui.disks	DRIVES
+ui.network	NETWORK
+ui.add_folder	+ Add folder
+ui.add_share	+ Shared folder
+ui.path_label	Path to the folder
+ui.between	BETWEEN PANELS
+ui.on_file	ON A FILE OR PANEL
+ui.col_name	Name
+ui.col_size	Size
+ui.col_modified	Modified
+ui.folder	folder
+ui.marked	Selected {n} · {size}
+ui.only_marked	selected only
+ui.queue	QUEUE
+ui.undo	Undo
+ui.ready	Ready
+ui.more	More
+ui.less	Hide
+ui.flat_chip	Flat
+ui.shelf_title	Shelf
+ui.history	History
+ui.shelf_empty	The shelf is empty. Drop Shelve on a file or on a panel with selected files.
+ui.basket_empty	The basket is empty.
+ui.shelf_sum	{items} · {size}
+ui.history_empty	The history is empty.
+ui.history_row	{name} · {items} · {date}
+ui.trash_confirm	{files} and {dirs} ({size}) will go to the trash.
+count.dirs.one	{n} folder
+count.dirs.other	{n} folders
+ui.to_trash	To the trash
+ui.cancel	Cancel
+ui.ok	OK
+ui.later_share	Shared folders come later. For now you can try the controls on practice files.
+ui.shelve_summary	{basket} · {n}
+ui.shelve_new	New basket
+ui.shelve_empty	Empty
+ui.practice	Practice files — nothing touches a real disk.
+ui.unavailable	Not available
+ui.loaded	Loaded {n}…
+ui.too_many	There is more. Narrow it with a filter or go into a subfolder.
+ui.empty_folder	The folder is empty.
+action.copy	Copy
+action.move	Move
+action.sync	Sync
+action.open	Open
+action.shelve	Shelve
+action.filter	Filter
+action.same_type	Same type
+action.flat	Flat
+action.star	Star
+action.new_folder	New folder
+action.rename	Rename
+action.pack	Pack
+action.unpack	Unpack
+action.trash	Trash
+action.more	More
+action.perms	Permissions
+action.owner	Owner
+prop.on_conflict	When the file is already there
+prop.update_changed	Update changed
+prop.delete_extra	Delete in the target what is not in the source
+prop.overwrite_newer	Overwrite files that are newer in the target
+prop.include_hidden	Including hidden files
+prop.into	Where
+prop.name	Name
+prop.format	Format
+prop.compression	Compression
+prop.trash_originals	Originals to the trash after packing
+prop.trash_archive	Archive to the trash after unpacking
+prop.recursive	Including folder contents
+prop.user	User
+prop.group	Group
+prop.custom_text	Custom text
+name.auto	Automatic
+name.with_date	With date
+output.here	Here
+output.other	Into the other panel
+unpack.own_here	Here, into its own folder
+unpack.directly	Here, directly
+unpack.own_other	Into the other panel, own folder
+group.kind	Kind
+group.time	Modified
+group.size	Size
+perm.read	read
+perm.write	write
+perm.exec	run
+perm.row_owner	Owner
+perm.row_group	Group
+perm.row_others	Others
+perm.octal	Notation
+perm.ack	I understand I will not be able to read those files
+settings.title	Settings
+settings.language	Language
+settings.font	Font size
+font.small	Small
+font.medium	Medium
+font.large	Large
+settings.hidden	Show hidden files
+settings.tour	Run the tour again
+settings.clear_cache	Clear the thumbnail cache
+settings.version	Version {v}
+settings.licenses	Library licences
+settings.licenses_text	Commander uses egui and eframe (MIT or Apache-2.0), serde (MIT or Apache-2.0), rusqlite and SQLite (MIT, public domain), the Inter font (SIL OFL) and egui's fallback fonts (OFL, Ubuntu Font Licence).
+tour.title	Tour
+tour.1	1/3 · Select files: click them, or drag over the rows.
+tour.2	2/3 · Take Copy and drop it on the other panel.
+tour.3	3/3 · Take Open and drop it on a file.
+tour.skip	Skip
+tour.next	Next
+tour.done	Done
+place.home	Home
+ui.marked_short	✓ {n} · {size}

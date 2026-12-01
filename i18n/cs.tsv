@@ -1,0 +1,300 @@
+# Czech UI texts (base language). key<TAB>text. Plurals: .one .few .many
+count.files.one	{n} soubor
+count.files.few	{n} soubory
+count.files.many	{n} souborů
+count.items.one	{n} položku
+count.items.few	{n} položky
+count.items.many	{n} položek
+count.archives.one	{n} archiv
+count.archives.few	{n} archivy
+count.archives.many	{n} archivů
+basket.name	Košík {k}
+basket.name_gen	Košíku {k}
+do.copy	Zkopírovat {things} {from} {to}{opt}
+do.move	Přesunout {things} {from} {to}{opt}
+from.folder	ze složky {name}
+from.basket	z {basket}
+to.here	sem
+to.folder	do složky {name}
+opt.none	
+opt.skip_same	, stejné názvy přeskočit
+opt.replace_same	 a nahradit stejné názvy
+opt.named	 s názvem {name}
+do.sync	Srovnat obsah složky {src} do složky {dst}
+do.sync_delete	Srovnat obsah složky {src} do složky {dst} a smazat, co tu je navíc
+do.with_overwrite_newer	{base} a přepsat i novější soubory
+do.open_one	Otevřít {name}
+do.open_many	Otevřít {things}
+do.filter	Označit {what} v tomto panelu
+do.filter_enter	Otevřít složku {name} a označit {what}
+filter.images.acc	obrázky
+filter.videos.acc	videa
+filter.music.acc	hudbu
+filter.documents.acc	dokumenty
+filter.archives.acc	archivy
+filter.folders.acc	složky
+filter.today.acc	soubory změněné dnes
+filter.week.acc	soubory z tohoto týdne
+filter.year.acc	letošní soubory
+filter.older.acc	soubory starší než rok
+filter.large.acc	velké soubory
+filter.huge.acc	obří soubory
+filter.ext.acc	všechny soubory .{ext}
+filter.images	Obrázky
+filter.videos	Videa
+filter.music	Hudba
+filter.documents	Dokumenty
+filter.archives	Archivy
+filter.folders	Složky
+filter.today	Dnes
+filter.week	Tento týden
+filter.year	Tento rok
+filter.older	Starší než rok
+filter.large	Velké
+filter.huge	Obří
+filter.large.long	Velké (nad 100 MB)
+filter.huge.long	Obří (nad 1 GB)
+do.flat	Ukázat všechny soubory odsud dolů v jednom seznamu
+do.flat_enter	Ukázat naplocho všechno ve složce {name}
+do.star	Přidat složku {name} do oblíbených
+do.shelve_one	Odložit {name} {into}
+do.shelve	Odložit {things} {into}
+into.basket	do {basket}
+into.new_basket	do nového košíku
+do.show_shelf	Ukázat odkladiště
+do.newfolder_here	Vytvořit tu novou složku{opt}
+do.newfolder_in	Vytvořit novou složku ve složce {name}{opt}
+do.rename	Přejmenovat {name}
+do.pack	Zabalit {things} do {archive}
+do.pack_one	Zabalit {name} do {archive}
+do.with_other_panel	{base} v druhém panelu
+do.with_trash_originals	{base} a originály dát do koše
+do.unpack_own	Rozbalit do složky {name}
+do.unpack_here	Rozbalit {name} přímo sem
+do.unpack_many	Rozbalit {things}
+do.with_opt	{base}{opt}
+do.with_trash_archive	{base} a archiv dát do koše
+do.trash_one	Dát {name} do koše
+do.trash	Dát {things} do koše
+do.unshelve	Vyřadit {things} z {basket}
+do.remove_place	Odebrat {name} z míst
+do.perms	Nastavit práva {how}: {things}
+do.owner	Změnit vlastníka na {how}: {things}
+do.with_recursive	{base}, včetně obsahu složek
+do.place_to	Otevřít {name} v tomto panelu
+do.place_new_tab	Otevřít {name} v nové záložce
+do.move_fav	Přesunout sem
+do.move_tab	Přesunout záložku do tohoto panelu
+do.reorder_tab	Přesunout záložku sem
+do.basket_to_panel	Otevřít {basket} v tomto panelu
+do.basket_to_shelf	Vrátit {basket} do odkladiště
+do.remove_chip	Odebrat filtr
+hint.mark_other_first	Nejdřív označ soubory v druhém panelu.
+hint.basket_not_folder	Košík není složka. Kopírovat a přesouvat jde jen do složky.
+hint.already_here	Soubory už v téhle složce jsou.
+hint.into_self	Složku nejde přesunout do ní samé.
+hint.sync_folders_only	Srovnat jde jen mezi dvěma složkami.
+hint.sync_nested	Srovnat nejde složku s její vlastní podsložkou.
+hint.readonly	Sem se nedá zapisovat.
+hint.mark_first	Nejdřív označ soubory, nebo pusť příkaz přímo na soubor.
+hint.nothing_to_open	Ve složce není co otevřít.
+hint.mark_archive	Nejdřív označ archiv, nebo pusť Rozbal přímo na něj.
+hint.not_archive	Tohle není archiv.
+hint.rar	RAR zatím rozbalit neumím.
+hint.other_readonly	Do druhého panelu se teď zapisovat nedá.
+hint.folder_only	Tohle jde jen ve složce, ne v košíku.
+hint.already_shelved	Odkládá se ze složek. Tohle už v košíku je.
+hint.owner_none	Nejdřív vyber uživatele nebo skupinu.
+hint.drop_in_panel	Přetáhni to do panelu.
+hint.already_fav	Tahle složka už v oblíbených je.
+hint.basket_first	Košík nejdřív přetáhni do panelu.
+hint.shelf_baskets_only	Do odkladiště patří jen košíky. Soubory přidáš příkazem Odlož.
+hint.last_folder_tab	V panelu musí zůstat aspoň jedna složka.
+hint.basket_to_panel	Košík přetáhni do panelu.
+hint.files_dont_drag	Soubory se netahají. Vezmi příkaz a pusť ho na cíl.
+hint.cant_drop	Sem to pustit nejde.
+hint.later	Tohle přijde později.
+hint.cant_remove_place	Domů a disky odebrat nejdou.
+hint.no_ext	Tenhle soubor nemá příponu.
+hint.same_type_on_file	Stejný typ pusť přímo na soubor.
+hint.rename_on_row	Přejmenovat pusť přímo na soubor nebo složku.
+hint.system_root	Tuhle složku včetně obsahu měnit nejde.
+hint.perm_unreadable	Tohle nastavení ti vezme právo soubory číst.
+hint.name_empty	Název nesmí být prázdný.
+hint.bad_char	Znak „{c}“ v názvu být nemůže.
+hint.bad_name	Takový název mít soubor nemůže.
+hint.name_exists	Takový název už tu je.
+hint.no_such_folder	Tahle složka neexistuje.
+notice.copied	Hotovo: zkopírováno {things}
+notice.moved	Hotovo: přesunuto {things}
+notice.with	{base} · {extra}
+notice.conflicts_kept.one	1 stejný název: ponecháno obojí
+notice.conflicts_kept.few	{n} stejné názvy: ponecháno obojí
+notice.conflicts_kept.many	{n} stejných názvů: ponecháno obojí
+notice.conflicts_skipped.one	1 stejný název: přeskočeno
+notice.conflicts_skipped.few	{n} stejné názvy: přeskočeno
+notice.conflicts_skipped.many	{n} stejných názvů: přeskočeno
+notice.conflicts_replaced.one	1 stejný název: nahrazeno
+notice.conflicts_replaced.few	{n} stejné názvy: nahrazeno
+notice.conflicts_replaced.many	{n} stejných názvů: nahrazeno
+notice.missing.one	1 položka není dostupná
+notice.missing.few	{n} položky nejsou dostupné
+notice.missing.many	{n} položek není dostupných
+notice.trashed	Do koše: {things}
+notice.packed	Zabaleno do {name}
+notice.unpacked_one	Rozbaleno: {name}
+notice.unpacked	Rozbaleno: {things}
+notice.folder_created	Nová složka: {name}
+notice.renamed	Přejmenováno na {name}
+notice.perms	Práva změněna: {things}
+notice.undone	Vráceno: {what}
+notice.cant_undo	Tohle už vrátit nejde: soubory se mezitím změnily.
+notice.open_later	V plné aplikaci se soubor otevře.
+notice.place_unavailable	Tahle složka teď není dostupná.
+preset.custom	Vlastní
+conflict.keep_both	Ponechat obojí
+conflict.skip	Přeskočit
+conflict.replace	Nahradit
+sync.add	Doplnit
+sync.only_new	Jen nové
+sync.mirror	Zrcadlo
+summary.deletes	{base} · maže
+summary.trashes	{base} · do koše
+summary.recursive	{base} · i obsah
+summary.literal	{text}
+summary.pack	{fmt} · {comp}
+shelve.current	Do otevřeného košíku
+shelve.new	Do nového košíku
+newfolder.ask	Zeptat se
+newfolder.today	Dnešní datum
+newfolder.yearmonth	Rok a měsíc
+newfolder.default_name	Nová složka
+pack.zip	ZIP
+pack.zip_store	ZIP bez komprese
+pack.targz	TAR.GZ
+compression.none	žádná
+compression.fast	rychlá
+compression.normal	běžná
+compression.smallest	nejmenší
+unpack.own	Do vlastní složky
+unpack.here	Přímo sem
+unpack.other	Do druhého panelu
+perm.owner_writes	Já měním, ostatní čtou
+perm.only_me	Jen já
+perm.group_writes	Skupina mění taky
+perm.executable	Spustitelný
+owner.unchanged	beze změny
+ui.favourites	OBLÍBENÉ
+ui.disks	DISKY
+ui.network	SÍŤ
+ui.add_folder	+ Přidat složku
+ui.add_share	+ Sdílená složka
+ui.path_label	Cesta ke složce
+ui.between	MEZI PANELY
+ui.on_file	NA SOUBOR NEBO PANEL
+ui.col_name	Název
+ui.col_size	Velikost
+ui.col_modified	Změněno
+ui.folder	složka
+ui.marked	Označeno {n} · {size}
+ui.only_marked	jen označené
+ui.queue	FRONTA
+ui.undo	Zpět
+ui.ready	Připraveno
+ui.more	Více
+ui.less	Skrýt
+ui.flat_chip	Naplocho
+ui.shelf_title	Odkladiště
+ui.history	Historie
+ui.shelf_empty	Odkladiště je prázdné. Pusť Odlož na soubor nebo na panel s označenými soubory.
+ui.basket_empty	Košík je prázdný.
+ui.shelf_sum	{items} · {size}
+ui.history_empty	Historie je prázdná.
+ui.history_row	{name} · {items} · {date}
+ui.trash_confirm	Do koše půjde {files} a {dirs} ({size}).
+count.dirs.one	{n} složka
+count.dirs.few	{n} složky
+count.dirs.many	{n} složek
+ui.to_trash	Do koše
+ui.cancel	Zrušit
+ui.ok	OK
+ui.later_share	Sdílené složky přijdou později. Teď si můžeš ovládání vyzkoušet na cvičných souborech.
+ui.shelve_summary	{basket} · {n}
+ui.shelve_new	Nový košík
+ui.shelve_empty	Prázdné
+ui.practice	Cvičné soubory — skutečného disku se nic nedotkne.
+ui.unavailable	Není dostupné
+ui.loaded	Načteno {n}…
+ui.too_many	Je toho víc. Zužte filtrem nebo jděte do podsložky.
+ui.empty_folder	Složka je prázdná.
+action.copy	Kopie
+action.move	Přesun
+action.sync	Srovnat
+action.open	Otevři
+action.shelve	Odlož
+action.filter	Filtr
+action.same_type	Stejný typ
+action.flat	Naplocho
+action.star	Hvězda
+action.new_folder	Nová složka
+action.rename	Přejmenovat
+action.pack	Zabal
+action.unpack	Rozbal
+action.trash	Koš
+action.more	Více
+action.perms	Práva
+action.owner	Vlastník
+prop.on_conflict	Když už tam soubor je
+prop.update_changed	Aktualizovat změněné
+prop.delete_extra	Smazat v cíli, co ve zdroji není
+prop.overwrite_newer	Přepsat i soubory, které jsou v cíli novější
+prop.include_hidden	Včetně skrytých souborů
+prop.into	Kam
+prop.name	Název
+prop.format	Formát
+prop.compression	Komprese
+prop.trash_originals	Originály po zabalení do koše
+prop.trash_archive	Archiv po rozbalení do koše
+prop.recursive	Včetně obsahu složek
+prop.user	Uživatel
+prop.group	Skupina
+prop.custom_text	Vlastní text
+name.auto	Automaticky
+name.with_date	S datem
+output.here	Sem
+output.other	Do druhého panelu
+unpack.own_here	Sem, do vlastní složky
+unpack.directly	Sem, přímo
+unpack.own_other	Do druhého panelu, do vlastní složky
+group.kind	Druh
+group.time	Čas změny
+group.size	Velikost
+perm.read	číst
+perm.write	psát
+perm.exec	spustit
+perm.row_owner	Vlastník
+perm.row_group	Skupina
+perm.row_others	Ostatní
+perm.octal	Zápis
+perm.ack	Rozumím, že ty soubory sám nepřečtu
+settings.title	Nastavení
+settings.language	Jazyk
+settings.font	Velikost písma
+font.small	Malé
+font.medium	Střední
+font.large	Velké
+settings.hidden	Zobrazit skryté soubory
+settings.tour	Spustit ukázku znovu
+settings.clear_cache	Vymazat mezipaměť náhledů
+settings.version	Verze {v}
+settings.licenses	Licence knihoven
+settings.licenses_text	Commander používá egui a eframe (MIT nebo Apache-2.0), serde (MIT nebo Apache-2.0), rusqlite a SQLite (MIT, public domain), písmo Inter (SIL OFL) a záložní písma egui (OFL, Ubuntu Font Licence).
+tour.title	Ukázka
+tour.1	1/3 · Označ soubory: klikni na ně, nebo táhni přes řádky.
+tour.2	2/3 · Vezmi Kopie a pusť ji na druhý panel.
+tour.3	3/3 · Vezmi Otevři a pusť ho na soubor.
+tour.skip	Přeskočit
+tour.next	Další
+tour.done	Hotovo
+place.home	Domů
+ui.marked_short	✓ {n} · {size}
