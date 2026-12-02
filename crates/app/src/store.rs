@@ -138,6 +138,16 @@ impl Store {
             }
             m.shelf.visible = visible;
         }
+        // Last closed viewer and gallery per kind (plan 8.6).
+        if let Ok(mut st) = self.db.prepare("SELECT kind, x, y, w, h FROM windows WHERE kind != 'shelf'") {
+            let rows: Vec<(String, f64, f64, f64, f64)> = st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+                .map(|it| it.flatten().collect())
+                .unwrap_or_default();
+            for (k, x, y, w, h) in rows {
+                prefs.win_rects.insert(k, [x as f32, y as f32, w as f32, h as f32]);
+            }
+        }
         let get = |k: &str| self.setting(k);
         if let Some(v) = get("shelf").and_then(|j| serde_json::from_str::<Shelf>(&j).ok()) {
             let visible = m.shelf.visible;
@@ -228,6 +238,12 @@ impl Store {
             "INSERT OR REPLACE INTO windows(kind, x, y, w, h, visible) VALUES('shelf', ?1, ?2, ?3, ?4, ?5)",
             params![x, y, w, h, m.shelf.visible],
         )?;
+        for (k, [x, y, w, h]) in &prefs.win_rects {
+            tx.execute(
+                "INSERT OR REPLACE INTO windows(kind, x, y, w, h, visible) VALUES(?1, ?2, ?3, ?4, ?5, 0)",
+                params![k, *x as f64, *y as f64, *w as f64, *h as f64],
+            )?;
+        }
         let set = |k: &str, v: String| tx.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)", params![k, v]).map(|_| ());
         set("shelf", serde_json::to_string(&m.shelf).unwrap_or_default())?;
         set("basket_history", serde_json::to_string(&m.basket_history).unwrap_or_default())?;

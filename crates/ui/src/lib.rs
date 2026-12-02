@@ -6,6 +6,7 @@ mod forms;
 pub mod icons;
 pub mod scenes;
 pub mod theme;
+pub mod windows;
 
 use commander_core::grammar::{DragSource, DropTarget, Intent, Resolution, Tool, Verb, describe, resolve};
 use commander_core::model::{Editing, Model, PanelId, TabId};
@@ -43,6 +44,9 @@ pub struct Prefs {
     pub tour_done: bool,
     /// Shelf window offset from the main window's top left corner, and its size.
     pub shelf_rect: Option<[f32; 4]>,
+    /// Last closed viewer and gallery per kind: offset from the main window and size (plan 8.6).
+    #[serde(default)]
+    pub win_rects: windows::WinRects,
 }
 
 /// Commands in the commands column.
@@ -284,6 +288,10 @@ pub struct CommanderUi {
     pub version: &'static str,
     pub demo_pointer: Option<scenes::DemoPointer>,
     pub demo_hint: Option<(Msg, scenes::DemoPointer)>,
+    /// Image decoding from the host; None in the web demo and over the practice tree.
+    pub images: Option<Box<dyn windows::ImageSource>>,
+    pub(crate) win_state: windows::WinStates,
+    pub(crate) last_main: Option<Pos2>,
 }
 
 impl CommanderUi {
@@ -308,6 +316,9 @@ impl CommanderUi {
             version: env!("CARGO_PKG_VERSION"),
             demo_pointer: None,
             demo_hint: None,
+            images: None,
+            win_state: HashMap::new(),
+            last_main: None,
         }
     }
 
@@ -358,6 +369,11 @@ impl CommanderUi {
         }
         draw::sheets(self, &ctx, rect);
         draw::tour(self, &ctx, rect);
+        if self.frozen {
+            // Screenshots capture one viewport: windows render inside it.
+            ctx.set_embed_viewports(true);
+        }
+        windows::windows(self, &ctx);
         if !self.frozen {
             self.handle_input(&ctx);
         }

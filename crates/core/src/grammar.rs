@@ -85,6 +85,7 @@ pub enum DropTarget {
 pub enum Intent {
     // ---------------- drops
     Open {
+        panel: PanelId,
         items: Vec<NodeId>,
     },
     AddChip {
@@ -268,6 +269,32 @@ pub enum Intent {
     /// The Srovnat preview the host computed for `Model::pending_sync`.
     SyncPlanned(Result<crate::sync::SyncPlan, Msg>),
     SetAccounts(crate::model::Accounts),
+    // ---------------- windows (plan 8)
+    CloseWindow {
+        win: crate::open::WinId,
+    },
+    CloseAllWindows,
+    /// Arrows: next or previous image, next or previous gallery page.
+    WinStep {
+        win: crate::open::WinId,
+        delta: i64,
+    },
+    WinFullscreen {
+        win: crate::open::WinId,
+    },
+    GalleryToggle {
+        win: crate::open::WinId,
+        node: NodeId,
+    },
+    GallerySeparately {
+        win: crate::open::WinId,
+        node: NodeId,
+    },
+    /// "Otevřít v systému", or `failed` when the viewer could not decode the image.
+    WinToSystem {
+        win: crate::open::WinId,
+        failed: bool,
+    },
     Listed {
         path: std::path::PathBuf,
         entries: Result<Vec<crate::fs::EntryInfo>, Msg>,
@@ -447,7 +474,7 @@ fn resolve_tool(t: &Tool, dst: &DropTarget, m: &Model) -> Resolution {
             if files.is_empty() {
                 return hint("hint.nothing_to_open");
             }
-            Resolution::Do(Intent::Open { items: files })
+            Resolution::Do(Intent::Open { panel, items: files })
         }
         Tool::Filter(f) => {
             let enter = match row {
@@ -766,7 +793,7 @@ pub fn describe(intent: &Intent, m: &Model) -> Msg {
             }
             msg
         }
-        Intent::Open { items } => {
+        Intent::Open { items, .. } => {
             if items.len() == 1 {
                 Msg::new("do.open_one").a("name", name_of(m, items[0]))
             } else {

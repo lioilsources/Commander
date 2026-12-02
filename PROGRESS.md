@@ -79,5 +79,19 @@ Rozhodnutí: `docs/decisions/F3-sync.md`.
 
 Rozhodnutí: `docs/decisions/F4-archives.md`.
 
-## F5 až F8
+## F5 — Otevírání a okna (rozpracováno 2026-12-02)
+- [x] Otevři podle 8.1: do pěti souborů každý zvlášť, od šesti jedna galerie, ostatní systému
+- [x] prohlížeč obrázku: vepsání, kolečko, posun, šipky, otevřít v systému, celá obrazovka
+- [x] otočení podle EXIF (test se vzorkem), náhledy s mezipamětí na disku
+- [x] galerie 5 × 2, stránky, „zvlášť", klik přepíná označení ve zdrojové záložce
+- [x] okna systému u hlavního okna: umístění, kaskáda, posun s hlavním oknem, přichycení, paměť polohy
+- [x] „Zavřít všechna okna" ve frontě
+- [ ] HEIC: test dekodérů na 200 fotkách z iPhonu (potřebuje Ol1novy fotky)
+- [ ] okna vždy nad hlavním oknem (nativní úroveň okna, F6)
+- [ ] odkladiště jako samostatné okno (zůstává vnořené, viz rozhodnutí)
+- [ ] dogfood
+
+Rozhodnutí: `docs/decisions/F5-windows.md`.
+
+## F6 až F8
 - [ ] nezačato

@@ -9,7 +9,7 @@ use commander_core::model::{Model, PanelId};
 use commander_core::text::{Lang, Msg};
 use commander_core::{practice_model, sample};
 
-pub const NAMES: [&str; 13] = [
+pub const NAMES: [&str; 15] = [
     "okno",
     "oznacovani",
     "naplocho",
@@ -23,6 +23,8 @@ pub const NAMES: [&str; 13] = [
     "nastaveni",
     "oblibene",
     "srovnat",
+    "galerie",
+    "nahled",
 ];
 
 /// Where the fake pointer is in a scene.
@@ -143,6 +145,21 @@ pub fn build(name: &str, lang: Lang) -> Option<CommanderUi> {
             // Srovnat preview (plan 6.15): Stažené into the share's 2026 folder, as a mirror.
             let mirror = commander_core::settings::SyncSettings { delete_extra: true, ..Default::default() };
             ui.model.apply(Intent::Sync { src_dir: s.downloads, items: vec![], dst: s.share_2026, settings: mirror });
+        }
+        "galerie" => {
+            // Otevři over the photos: one gallery, two tiles marked through it (plan 8.4).
+            ui.model.apply(Intent::PlaceTo { panel: L, place: s.photos });
+            ui.model.apply(Intent::Flat { panel: L, enter: None });
+            let items: Vec<NodeId> = ui.model.rows(L).iter().map(|r| r.node).filter(|n| !ui.model.fs.node(*n).is_dir()).collect();
+            ui.model.apply(Intent::Open { panel: L, items: items.clone() });
+            let g = ui.model.windows[0].id;
+            for n in items.iter().take(3).skip(1) {
+                ui.model.apply(Intent::GalleryToggle { win: g, node: *n });
+            }
+        }
+        "nahled" => {
+            let img = child(&ui.model, s.downloads, "IMG_2041.jpg");
+            ui.model.apply(Intent::Open { panel: L, items: vec![img] });
         }
         _ => return None,
     }

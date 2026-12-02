@@ -96,7 +96,7 @@ fn open_on_panel_opens_marked() {
     assert_eq!(hint_key(&res(&w, tool(Tool::Open), bg(L))), "hint.mark_first");
     mark(&mut w, L, &["smlouva.pdf", "jizdenka.pdf"]);
     match intent(res(&w, tool(Tool::Open), bg(L))) {
-        Intent::Open { items } => assert_eq!(items.len(), 2),
+        Intent::Open { items, .. } => assert_eq!(items.len(), 2),
         i => panic!("{i:?}"),
     }
 }
@@ -107,7 +107,7 @@ fn open_on_file_row_opens_that_file() {
     let f = dl(&w, "dovolena.mp4");
     let r = res(&w, tool(Tool::Open), row(L, f));
     assert_eq!(sentence(&w, &r), "Otevřít dovolena.mp4");
-    assert_eq!(intent(r), Intent::Open { items: vec![f] });
+    assert_eq!(intent(r), Intent::Open { panel: L, items: vec![f] });
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn open_on_marked_row_opens_all_marked() {
     mark(&mut w, L, &["smlouva.pdf", "jizdenka.pdf"]);
     let f = dl(&w, "smlouva.pdf");
     match intent(res(&w, tool(Tool::Open), row(L, f))) {
-        Intent::Open { items } => assert_eq!(items.len(), 2),
+        Intent::Open { items, .. } => assert_eq!(items.len(), 2),
         i => panic!("{i:?}"),
     }
 }
@@ -126,7 +126,7 @@ fn open_on_folder_row_opens_its_files() {
     let mut w = world();
     let f = dl(&w, "Faktury");
     match intent(res(&w, tool(Tool::Open), row(L, f))) {
-        Intent::Open { items } => assert_eq!(items.len(), 7),
+        Intent::Open { items, .. } => assert_eq!(items.len(), 7),
         i => panic!("{i:?}"),
     }
     // An empty folder

@@ -48,11 +48,18 @@ impl Model {
 
     fn apply_inner(&mut self, intent: Intent) {
         match intent {
-            Intent::Open { items } => {
-                // F1: the viewers arrive in F5 (plan 14, F1 item 8).
-                let _ = items;
-                self.notice = Some(Msg::new("notice.open_later"));
+            Intent::Open { panel, items } => self.open(panel, items),
+            Intent::CloseWindow { win } => self.close_win(win),
+            Intent::CloseAllWindows => self.windows.clear(),
+            Intent::WinStep { win, delta } => self.win_step(win, delta),
+            Intent::WinFullscreen { win } => {
+                if let Some(w) = self.win_mut(win) {
+                    w.fullscreen = !w.fullscreen;
+                }
             }
+            Intent::GalleryToggle { win, node } => self.gallery_toggle(win, node),
+            Intent::GallerySeparately { win, node } => self.open_separately(win, node),
+            Intent::WinToSystem { win, failed } => self.win_to_system(win, failed),
             Intent::AddChip { panel, chip, enter } => {
                 if let Some(d) = enter {
                     self.enter_dir(panel, d);
