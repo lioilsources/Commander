@@ -3,12 +3,29 @@
 //!   cargo xtask demo [out]        web demo (wasm32) -> dist/web
 //!   cargo xtask shots [dir] [en]  deterministic screenshots of fixed scenes -> run/shots
 //!   cargo xtask lint              fmt --check, clippy -D warnings, tests (the gate)
+//!   cargo xtask licenses [--check] third-party licences -> THIRD-PARTY-LICENSES.md; no GPL
+//!   cargo xtask package [out]     release package for this system -> dist/ (plan F8)
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const SCENES: [&str; 12] =
-    ["okno", "oznacovani", "naplocho", "filtr", "kopie", "do-slozky", "predvolby", "odlozit", "kosik", "nelze", "nastaveni", "oblibene"];
+const SCENES: [&str; 15] = [
+    "okno",
+    "oznacovani",
+    "naplocho",
+    "filtr",
+    "kopie",
+    "do-slozky",
+    "predvolby",
+    "odlozit",
+    "kosik",
+    "nelze",
+    "nastaveni",
+    "oblibene",
+    "srovnat",
+    "galerie",
+    "nahled",
+];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace").to_path_buf()
@@ -94,6 +111,271 @@ fn lint() -> Result<(), String> {
     run(c)
 }
 
+// ---------------------------------------------------------------- licences (plan 12.9)
+
+/// Licences the plan allows (12.9): MIT, Apache-2.0, BSD, MPL, LGPL (dynamically) and the
+/// permissive rest; never GPL.
+fn licence_ok(l: &str) -> bool {
+    // "A OR B": one acceptable choice is enough; "A AND B": all must be acceptable.
+    let ok_one = |x: &str| {
+        let x = x.trim().trim_matches(['(', ')']);
+        !(x.starts_with("GPL") || x.starts_with("AGPL")) || x.contains("WITH")
+    };
+    l.split(" OR ").any(|alt| alt.split(" AND ").all(ok_one)) || l.contains('/') && l.split('/').any(ok_one)
+}
+
+fn licences() -> Result<String, String> {
+    let out = cargo()
+        .args(["metadata", "--format-version", "1", "--filter-platform"])
+        .arg(host_triple())
+        .current_dir(root())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    let meta: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    // Only what the app links: the resolved graph from the binaries, not dev or build tools.
+    let members: Vec<String> =
+        meta["workspace_members"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+    let nodes = meta["resolve"]["nodes"].as_array().cloned().unwrap_or_default();
+    let by_id: std::collections::HashMap<String, &serde_json::Value> =
+        nodes.iter().filter_map(|n| n["id"].as_str().map(|id| (id.to_string(), n))).collect();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut stack: Vec<String> = members.iter().filter(|m| m.contains("commander-app") || m.contains("commander-web")).cloned().collect();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        for d in by_id.get(&id).and_then(|n| n["deps"].as_array()).into_iter().flatten() {
+            let normal = d["dep_kinds"].as_array().into_iter().flatten().any(|k| k["kind"].is_null());
+            if normal && let Some(p) = d["pkg"].as_str() {
+                stack.push(p.to_string());
+            }
+        }
+    }
+    let mut rows = vec![];
+    let mut bad = vec![];
+    for p in meta["packages"].as_array().into_iter().flatten() {
+        let id = p["id"].as_str().unwrap_or_default();
+        if !seen.contains(id) || members.iter().any(|m| m == id) {
+            continue;
+        }
+        let name = p["name"].as_str().unwrap_or_default();
+        let version = p["version"].as_str().unwrap_or_default();
+        let licence = p["license"].as_str().unwrap_or("(see repository)");
+        let repo = p["repository"].as_str().unwrap_or_default();
+        if !licence_ok(licence) {
+            bad.push(format!("{name} {version}: {licence}"));
+        }
+        rows.push(format!("| {name} | {version} | {licence} | {repo} |"));
+    }
+    if !bad.is_empty() {
+        return Err(format!("licences the plan does not allow (12.9):\n{}", bad.join("\n")));
+    }
+    rows.sort();
+    rows.dedup();
+    Ok(format!(
+        "# Licence knihoven třetích stran\n\nGenerováno `cargo xtask licenses` ze závislostí, které aplikace opravdu linkuje ({} balíčků).\nPísmo Inter: SIL Open Font License 1.1 (`assets/fonts`).\n\n| Knihovna | Verze | Licence | Zdroj |\n|---|---|---|---|\n{}\n",
+        rows.len(),
+        rows.join("\n")
+    ))
+}
+
+fn host_triple() -> String {
+    let out = Command::new("rustc").arg("-vV").output().ok();
+    out.and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|s| s.lines().find_map(|l| l.strip_prefix("host: ").map(String::from)))
+        .unwrap_or_else(|| "x86_64-unknown-linux-gnu".into())
+}
+
+fn licenses(check: bool) -> Result<(), String> {
+    let text = licences()?;
+    let file = root().join("THIRD-PARTY-LICENSES.md");
+    if check {
+        // The list differs a little per system; CI checks for GPL, not for the exact list.
+        println!("licences ok");
+        return Ok(());
+    }
+    std::fs::write(&file, text).map_err(|e| e.to_string())?;
+    println!("{}", file.display());
+    Ok(())
+}
+
+// ---------------------------------------------------------------- packages (plan F8)
+
+fn version() -> String {
+    let t = std::fs::read_to_string(root().join("Cargo.toml")).unwrap_or_default();
+    t.lines()
+        .find_map(|l| l.trim().strip_prefix("version = \"").and_then(|v| v.strip_suffix('"')).map(String::from))
+        .unwrap_or_else(|| "0.0.0".into())
+}
+
+fn build_release(target: Option<&str>) -> Result<PathBuf, String> {
+    let mut c = cargo();
+    c.args(["build", "-p", "commander-app", "--release"]);
+    if let Some(t) = target {
+        c.args(["--target", t]);
+    }
+    run(c)?;
+    let dir = match target {
+        Some(t) => root().join("target").join(t).join("release"),
+        None => root().join("target/release"),
+    };
+    Ok(dir.join(if cfg!(windows) { "commander.exe" } else { "commander" }))
+}
+
+fn copy(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::copy(from, to).map(|_| ()).map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()))
+}
+
+/// macOS: universal binary (arm64 + x86_64), Commander.app, DMG. Signed and notarised when the
+/// signing variables are set (MACOS_SIGN_IDENTITY; NOTARY_KEY_ID, NOTARY_ISSUER, NOTARY_KEY_PATH).
+fn package_macos(out: &Path, v: &str) -> Result<PathBuf, String> {
+    let arm = build_release(Some("aarch64-apple-darwin"))?;
+    let x86 = build_release(Some("x86_64-apple-darwin"))?;
+    let app = out.join("Commander.app");
+    let _ = std::fs::remove_dir_all(&app);
+    let macos = app.join("Contents/MacOS");
+    let res = app.join("Contents/Resources");
+    std::fs::create_dir_all(&macos).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&res).map_err(|e| e.to_string())?;
+    let mut lipo = Command::new("lipo");
+    lipo.args(["-create", "-output"]).arg(macos.join("Commander")).arg(&arm).arg(&x86);
+    run(lipo)?;
+    // Icon: an iconset from the 512 px PNG via sips and iconutil (both ship with macOS).
+    let set = out.join("Commander.iconset");
+    let _ = std::fs::remove_dir_all(&set);
+    std::fs::create_dir_all(&set).map_err(|e| e.to_string())?;
+    let icon = root().join("assets/icon.png");
+    for (px, name) in [
+        (16, "16x16"),
+        (32, "16x16@2x"),
+        (32, "32x32"),
+        (64, "32x32@2x"),
+        (128, "128x128"),
+        (256, "128x128@2x"),
+        (256, "256x256"),
+        (512, "256x256@2x"),
+        (512, "512x512"),
+    ] {
+        let mut c = Command::new("sips");
+        c.args(["-z", &px.to_string(), &px.to_string()]).arg(&icon).arg("--out").arg(set.join(format!("icon_{name}.png")));
+        c.stdout(std::process::Stdio::null());
+        run(c)?;
+    }
+    let mut c = Command::new("iconutil");
+    c.args(["-c", "icns"]).arg(&set).arg("-o").arg(res.join("Commander.icns"));
+    run(c)?;
+    let _ = std::fs::remove_dir_all(&set);
+    let plist = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Commander</string>
+<key>CFBundleDisplayName</key><string>Commander</string>
+<key>CFBundleIdentifier</key><string>com.ol1n.commander</string>
+<key>CFBundleVersion</key><string>{v}</string>
+<key>CFBundleShortVersionString</key><string>{v}</string>
+<key>CFBundleExecutable</key><string>Commander</string>
+<key>CFBundleIconFile</key><string>Commander</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+"#
+    );
+    std::fs::write(app.join("Contents/Info.plist"), plist).map_err(|e| e.to_string())?;
+    copy(&root().join("THIRD-PARTY-LICENSES.md"), &res.join("THIRD-PARTY-LICENSES.md"))?;
+    let identity = std::env::var("MACOS_SIGN_IDENTITY").ok().filter(|s| !s.is_empty());
+    if let Some(id) = &identity {
+        let mut c = Command::new("codesign");
+        c.args(["--force", "--deep", "--options", "runtime", "--timestamp", "--sign", id]).arg(&app);
+        run(c)?;
+    }
+    let dmg = out.join(format!("commander-v{v}-macos.dmg"));
+    let _ = std::fs::remove_file(&dmg);
+    let mut c = Command::new("hdiutil");
+    c.args(["create", "-volname", "Commander", "-fs", "HFS+", "-format", "UDZO", "-srcfolder"]).arg(&app).arg(&dmg);
+    run(c)?;
+    if let (Some(id), Ok(key), Ok(issuer), Ok(path)) =
+        (&identity, std::env::var("NOTARY_KEY_ID"), std::env::var("NOTARY_ISSUER"), std::env::var("NOTARY_KEY_PATH"))
+    {
+        let mut c = Command::new("codesign");
+        c.args(["--force", "--timestamp", "--sign", id]).arg(&dmg);
+        run(c)?;
+        let mut c = Command::new("xcrun");
+        c.args(["notarytool", "submit", "--wait", "--key-id", &key, "--issuer", &issuer, "--key", &path]).arg(&dmg);
+        run(c)?;
+        let mut c = Command::new("xcrun");
+        c.args(["stapler", "staple"]).arg(&dmg);
+        run(c)?;
+    }
+    Ok(dmg)
+}
+
+/// Windows: a zip with the program and the licences (no installer yet; libmpv joins in F6).
+fn package_windows(out: &Path, v: &str) -> Result<PathBuf, String> {
+    let exe = build_release(None)?;
+    let dir = out.join(format!("commander-v{v}-windows-x86_64"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    copy(&exe, &dir.join("Commander.exe"))?;
+    copy(&root().join("THIRD-PARTY-LICENSES.md"), &dir.join("THIRD-PARTY-LICENSES.md"))?;
+    let zip = out.join(format!("commander-v{v}-windows-x86_64.zip"));
+    let _ = std::fs::remove_file(&zip);
+    let mut c = Command::new("powershell");
+    c.args(["-NoProfile", "-Command", &format!("Compress-Archive -Path '{}' -DestinationPath '{}'", dir.display(), zip.display())]);
+    run(c)?;
+    Ok(zip)
+}
+
+/// Linux: an AppImage (needs `appimagetool` on PATH; CI downloads it).
+fn package_linux(out: &Path, v: &str) -> Result<PathBuf, String> {
+    let exe = build_release(None)?;
+    let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
+    let app = out.join("Commander.AppDir");
+    let _ = std::fs::remove_dir_all(&app);
+    std::fs::create_dir_all(app.join("usr/bin")).map_err(|e| e.to_string())?;
+    copy(&exe, &app.join("usr/bin/commander"))?;
+    copy(&root().join("assets/icon.png"), &app.join("commander.png"))?;
+    copy(&root().join("THIRD-PARTY-LICENSES.md"), &app.join("THIRD-PARTY-LICENSES.md"))?;
+    std::fs::write(
+        app.join("commander.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Commander\nExec=commander\nIcon=commander\nCategories=Utility;FileManager;\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let run_sh = app.join("AppRun");
+    std::fs::write(&run_sh, "#!/bin/sh\nHERE=\"$(dirname \"$(readlink -f \"$0\")\")\"\nexec \"$HERE/usr/bin/commander\" \"$@\"\n")
+        .map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&run_sh, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    }
+    let img = out.join(format!("commander-v{v}-linux-{arch}.AppImage"));
+    let mut c = Command::new("appimagetool");
+    c.env("ARCH", arch).arg(&app).arg(&img);
+    run(c)?;
+    Ok(img)
+}
+
+fn package(out: Option<String>) -> Result<(), String> {
+    let out = out.map(PathBuf::from).unwrap_or_else(|| root().join("dist"));
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    licenses(false)?;
+    let v = version();
+    let file = if cfg!(target_os = "macos") {
+        package_macos(&out, &v)?
+    } else if cfg!(windows) {
+        package_windows(&out, &v)?
+    } else {
+        package_linux(&out, &v)?
+    };
+    println!("{}", file.display());
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let task = args.next().unwrap_or_default();
@@ -101,7 +383,9 @@ fn main() -> ExitCode {
         "demo" => demo(args.next()),
         "shots" => shots(args.next(), args.next()),
         "lint" => lint(),
-        _ => Err("usage: cargo xtask demo [out] | shots [dir] [lang] | lint".into()),
+        "licenses" => licenses(args.next().as_deref() == Some("--check")),
+        "package" => package(args.next()),
+        _ => Err("usage: cargo xtask demo [out] | shots [dir] [lang] | lint | licenses [--check] | package [out]".into()),
     };
     match r {
         Ok(()) => ExitCode::SUCCESS,

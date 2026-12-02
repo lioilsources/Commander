@@ -219,6 +219,19 @@ fn write_png(path: &PathBuf, img: &egui::ColorImage) -> Result<(), String> {
     w.write_image_data(&bytes).map_err(|e| e.to_string())
 }
 
+/// The window and taskbar icon (plan F8), from the same PNG as the packages.
+fn app_icon() -> Option<egui::IconData> {
+    let dec = png::Decoder::new(std::io::Cursor::new(include_bytes!("../../../assets/icon.png").as_slice()));
+    let mut r = dec.read_info().ok()?;
+    let mut buf = vec![0; r.output_buffer_size()?];
+    let info = r.next_frame(&mut buf).ok()?;
+    (info.color_type == png::ColorType::Rgba).then(|| egui::IconData {
+        rgba: buf[..info.buffer_size()].to_vec(),
+        width: info.width,
+        height: info.height,
+    })
+}
+
 fn system_lang() -> Lang {
     for k in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(v) = std::env::var(k)
@@ -327,9 +340,10 @@ fn main() -> eframe::Result {
         }
         App { ui: CommanderUi::new(model, prefs), thumbs, store, last_save: Instant::now(), shot: None, disk: None }
     };
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([1180.0, 680.0]).with_title("Commander"),
-        ..Default::default()
-    };
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([1180.0, 680.0]).with_title("Commander");
+    if let Some(icon) = app_icon() {
+        viewport = viewport.with_icon(icon);
+    }
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native("Commander", options, Box::new(|_cc| Ok(Box::new(app))))
 }

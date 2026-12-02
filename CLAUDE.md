@@ -12,6 +12,8 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p commander-app
 cargo xtask demo      # web demo -> dist/web
 cargo xtask shots     # deterministic screenshots
+cargo xtask licenses  # THIRD-PARTY-LICENSES.md; fails on GPL (plan 12.9)
+cargo xtask package   # DMG / zip / AppImage for this system -> dist/ (release.yml on tag v*)
 ```
 
 ## Mapa
