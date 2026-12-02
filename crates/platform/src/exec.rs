@@ -1,12 +1,13 @@
 //! The job worker (plan 9): plan first, then copy into `.<name>.part` files, keep times and
 //! permissions, never stop on one failed item, pause and cancel, and record how to undo.
 
+use crate::archive;
 use crate::attrs;
 use crate::disk::{err_msg, free_space};
 use crate::trash::TrashBin;
 use commander_core::format;
 use commander_core::job::{DiskUndo, ItemError, Job, JobKind, JobOutcome, JobStatus};
-use commander_core::settings::{OnConflict, PermSpec};
+use commander_core::settings::{ArchiveFormat, Compression, OnConflict, PermSpec, UnpackInto};
 use commander_core::sync::{SyncPlan, SyncStep};
 use commander_core::text::{Lang, Msg, render};
 use std::io::{self, Read, Write};
@@ -154,6 +155,8 @@ pub fn run_job(job: &Job, trash: &dyn TrashBin, ctl: &Control, progress: &mut dy
         JobKind::Sync { .. } => "run.sync",
         JobKind::Perms { .. } => "run.perms",
         JobKind::Owner { .. } => "run.owner",
+        JobKind::Pack { .. } => "run.pack",
+        JobKind::Unpack { .. } => "run.unpack",
         _ => "run.other",
     };
     let mut r = Run {
@@ -208,6 +211,12 @@ pub fn run_job(job: &Job, trash: &dyn TrashBin, ctl: &Control, progress: &mut dy
         JobKind::Sync { src, dst, plan } => r.sync(src, dst, plan),
         JobKind::Perms { items, spec, recursive } => r.perms(items, *spec, *recursive),
         JobKind::Owner { items, user, group, recursive } => r.owner(items, user.as_deref(), group.as_deref(), *recursive),
+        JobKind::Pack { items, base, out, format, compression, trash_originals, offset } => {
+            r.pack(items, base, out, *format, *compression, *trash_originals, *offset)
+        }
+        JobKind::Unpack { archives, out_dir, into, policy, trash_archive, offset } => {
+            r.unpack(archives, out_dir, *into, *policy, *trash_archive, *offset)
+        }
     }
     r.out
 }
@@ -230,6 +239,22 @@ fn with_contents(items: &[PathBuf], recursive: bool) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+/// The archive's name without its archive suffix ("Fotky.tar.gz" -> "Fotky").
+pub fn archive_stem(p: &Path) -> String {
+    let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let low = n.to_lowercase();
+    for s in [".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz", ".zip", ".7z", ".tar", ".gz", ".bz2", ".xz"] {
+        if low.ends_with(s) && low.len() > s.len() {
+            return n[..n.len() - s.len()].to_string();
+        }
+    }
+    commander_core::fs::split_ext(&n, false).0
+}
+
+fn unique_or_same(p: &Path) -> PathBuf {
+    if exists(p) { unique(p) } else { p.to_path_buf() }
 }
 
 fn parent_made(rel: &str, made: &std::collections::HashSet<String>) -> bool {
@@ -700,6 +725,194 @@ impl Run<'_> {
     #[cfg(not(unix))]
     fn owner(&mut self, _items: &[PathBuf], _user: Option<&str>, _group: Option<&str>, _recursive: bool) {
         self.out.refused = Some(Msg::new("hint.later"));
+    }
+
+    fn stop_to_outcome(&mut self, stop: archive::Stop, what: &Path) {
+        match stop {
+            archive::Stop::Cancelled => self.out.cancelled = true,
+            archive::Stop::Refused(m) => {
+                self.out.errors.push(ItemError { path: what.to_string_lossy().into_owned(), msg: m, detail: what.display().to_string() })
+            }
+            archive::Stop::Io(e) => self.fail(what, &e),
+        }
+    }
+
+    /// Zabal (plan 6.11): into `.<name>.part`, renamed when complete; cancel leaves nothing.
+    #[allow(clippy::too_many_arguments)]
+    fn pack(
+        &mut self,
+        items: &[PathBuf],
+        base: &Path,
+        out: &Path,
+        format: ArchiveFormat,
+        comp: Compression,
+        trash_originals: bool,
+        offset: i64,
+    ) {
+        for p in items {
+            let (i, b) = measure(p);
+            self.st.total_items += i;
+            self.st.total_bytes += b;
+        }
+        let dir = out.parent().unwrap_or(Path::new("")).to_path_buf();
+        if let Some(free) = free_space(&dir)
+            && free < self.st.total_bytes / 2
+        {
+            let missing = format::size(Lang::Cs, self.st.total_bytes / 2 - free);
+            self.out.refused = Some(Msg::new("err.space").a("disk", volume_name(&dir)).a("missing", missing));
+            return;
+        }
+        let target = if exists(out) { unique(out) } else { out.to_path_buf() };
+        let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let part = target.with_file_name(format!(".{name}.part"));
+        let list: Vec<archive::PackItem> = items
+            .iter()
+            .map(|p| {
+                let rel = p.strip_prefix(base).ok().filter(|r| !r.as_os_str().is_empty()).map(|r| r.to_path_buf());
+                let rel = rel.unwrap_or_else(|| PathBuf::from(p.file_name().unwrap_or_default()));
+                let name = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+                archive::PackItem { path: p.clone(), name }
+            })
+            .collect();
+        let res = {
+            let mut tick = |n: u64| {
+                self.st.done_bytes += n;
+                self.tick(false);
+                !self.stopped()
+            };
+            archive::pack(&list, &part, format, comp, offset, &mut tick)
+        };
+        let rep = match res {
+            Ok(rep) => rep,
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                return self.stop_to_outcome(e, out);
+            }
+        };
+        if let Err(e) = std::fs::rename(&part, &target) {
+            let _ = std::fs::remove_file(&part);
+            self.out.refused = Some(err_msg(&e));
+            return;
+        }
+        for l in rep.skipped_links {
+            self.out.errors.push(ItemError {
+                path: l.to_string_lossy().into_owned(),
+                msg: Msg::new("skip.link_zip"),
+                detail: l.display().to_string(),
+            });
+        }
+        self.out.undo.push(DiskUndo::RemoveCreated(target.clone()));
+        self.out.created.push(target);
+        self.out.done = items.len() as u64;
+        if trash_originals {
+            for p in items {
+                match self.trash.trash(p) {
+                    Ok(t) => self.out.undo.push(DiskUndo::RestoreTrash(t)),
+                    Err(e) => self.fail(p, &e),
+                }
+            }
+        }
+        self.st.done_items = self.st.total_items;
+        self.tick(true);
+    }
+
+    /// Rozbal (plan 6.12): each archive into a private staging folder first, then into place.
+    fn unpack(&mut self, archives: &[PathBuf], out_dir: &Path, into: UnpackInto, policy: OnConflict, trash_archive: bool, offset: i64) {
+        self.st.total_items = archives.len() as u64;
+        for a in archives {
+            if self.stopped() {
+                break;
+            }
+            let kind = match archive::detect(a) {
+                Ok(k) => k,
+                Err(e) => {
+                    self.fail(a, &e);
+                    continue;
+                }
+            };
+            let stem = archive_stem(a);
+            let staging = unique_or_same(&out_dir.join(format!(".{stem}.unpack.part")));
+            let free = free_space(out_dir);
+            let res = {
+                let mut tick = |n: u64| {
+                    self.st.done_bytes += n;
+                    self.tick(false);
+                    !self.stopped()
+                };
+                archive::unpack(a, kind, &staging, offset, free, &mut tick)
+            };
+            let (skipped, renamed) = match res {
+                Ok(x) => x,
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(&staging);
+                    self.stop_to_outcome(e, a);
+                    if self.out.cancelled {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            for s in skipped {
+                self.out.errors.push(ItemError { path: s.name.clone(), msg: s.msg, detail: format!("{} ({})", s.name, a.display()) });
+            }
+            self.out.renamed += renamed;
+            let kids: Vec<PathBuf> = std::fs::read_dir(&staging).map(|rd| rd.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+            match into {
+                UnpackInto::OwnFolderHere | UnpackInto::OwnFolderOtherPanel => {
+                    let target = unique_or_same(&out_dir.join(sanitize(&stem)));
+                    // A single top-level folder becomes the own folder: no double nesting.
+                    let r = match kids.as_slice() {
+                        [one] if one.is_dir() => std::fs::rename(one, &target).and_then(|_| std::fs::remove_dir(&staging)),
+                        _ => std::fs::rename(&staging, &target),
+                    };
+                    match r {
+                        Ok(()) => {
+                            self.out.undo.push(DiskUndo::RemoveCreated(target.clone()));
+                            self.out.created.push(target);
+                        }
+                        Err(e) => self.fail(&target, &e),
+                    }
+                }
+                UnpackInto::DirectlyHere => {
+                    for k in kids {
+                        let name = k.file_name().unwrap_or_default().to_os_string();
+                        let mut dest = out_dir.join(&name);
+                        if exists(&dest) {
+                            self.out.conflicts += 1;
+                            match policy {
+                                OnConflict::KeepBoth => dest = unique(&dest),
+                                OnConflict::Skip => continue,
+                                OnConflict::Replace => match self.trash.trash(&dest) {
+                                    Ok(t) => self.out.undo.push(DiskUndo::RestoreTrash(t)),
+                                    Err(e) => {
+                                        self.fail(&dest, &e);
+                                        continue;
+                                    }
+                                },
+                            }
+                        }
+                        match std::fs::rename(&k, &dest) {
+                            Ok(()) => {
+                                self.out.undo.push(DiskUndo::RemoveCreated(dest.clone()));
+                                self.out.created.push(dest);
+                            }
+                            Err(e) => self.fail(&k, &e),
+                        }
+                    }
+                }
+            }
+            // Only what was skipped is left in the staging folder: it never was the user's.
+            let _ = std::fs::remove_dir_all(&staging);
+            if trash_archive {
+                match self.trash.trash(a) {
+                    Ok(t) => self.out.undo.push(DiskUndo::RestoreTrash(t)),
+                    Err(e) => self.fail(a, &e),
+                }
+            }
+            self.out.done += 1;
+            self.st.done_items += 1;
+            self.tick(true);
+        }
     }
 
     fn move_back(&mut self, now: &Path, back: &Path) -> io::Result<()> {

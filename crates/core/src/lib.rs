@@ -19,13 +19,10 @@ pub use grammar::{DragSource, DropTarget, Intent, Resolution, Tool, Verb, descri
 pub use model::{Model, PanelId};
 pub use text::{Lang, Msg};
 
-/// Commands that belong to later phases are grey with this sentence (plan 14).
-/// On a real disk archives wait for F4.
-pub fn phase_gate(src: &DragSource, local: bool) -> Option<Msg> {
-    match src {
-        DragSource::Tool(Tool::Pack(_)) | DragSource::Tool(Tool::Unpack(_)) if local => Some(Msg::new("hint.later")),
-        _ => None,
-    }
+/// Commands that belong to later phases are grey with this sentence (plan 14). Nothing is
+/// gated since F4; the hook stays for F5 and later.
+pub fn phase_gate(_src: &DragSource, _local: bool) -> Option<Msg> {
+    None
 }
 
 /// A fresh model over the practice tree, both panels at home (plan 4.2: first start).

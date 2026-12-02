@@ -359,3 +359,17 @@ ui.sync_clash	Přeskočí se {items}: soubor proti složce.
 ui.sync_second	Opravdu? Do koše půjde {items} z {total} v cíli.
 ui.run	Spustit
 ui.yes_trash	Ano, do koše
+run.pack	Balím
+run.unpack	Rozbaluji
+hint.encrypted	Archiv je zaheslovaný. Hesla zatím rozbalovat neumím.
+hint.broken_archive	Archiv je poškozený nebo ho neumím přečíst.
+hint.multipart	Archivy rozdělené na víc dílů rozbalovat neumím.
+hint.archive_too_many	Archiv má víc než 200 000 položek, ten rozbalovat nebudu.
+hint.archive_no_space	Obsah archivu se na disk nevejde.
+skip.outside	Položka by skončila mimo cílovou složku, přeskočeno.
+skip.link_outside	Odkaz míří mimo cílovou složku, přeskočeno.
+skip.link_zip	Odkaz do ZIPu uložit nejde, přeskočeno.
+skip.bomb	Položka je větší, než archiv tvrdí, přeskočeno.
+skip.no_space	Došlo místo na disku, položka přeskočena.
+skip.special	Zvláštní soubor (zařízení nebo roura), přeskočeno.
+skip.failed	Položku se nepodařilo vytvořit.

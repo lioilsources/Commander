@@ -621,7 +621,7 @@ pub(crate) fn chip_summary(s: &CommanderUi, a: ActionId) -> Option<(String, bool
 
 fn action_chip(s: &mut CommanderUi, p: &Painter, r: Rect, a: ActionId) {
     s.frame.chip_rects.insert(a, r);
-    let gated = s.model.fs.is_local() && matches!(a, ActionId::Pack | ActionId::Unpack);
+    let gated = a.source(&s.model.settings).is_some_and(|src| commander_core::phase_gate(&src, s.model.fs.is_local()).is_some());
     let grabbed = matches!(s.dragging(), Some(ref src) if Some(src.clone()) == a.source(&s.model.settings));
     let summary = chip_summary(s, a);
     let danger = summary.as_ref().is_some_and(|x| x.1);
