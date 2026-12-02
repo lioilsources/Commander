@@ -26,7 +26,8 @@ fn migrate(db: &Connection) -> rusqlite::Result<()> {
          CREATE TABLE IF NOT EXISTS action_settings(action TEXT PRIMARY KEY, json TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS windows(kind TEXT PRIMARY KEY, x REAL, y REAL, w REAL, h REAL, visible INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-         CREATE TABLE IF NOT EXISTS memfs(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL);",
+         CREATE TABLE IF NOT EXISTS memfs(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS node_paths(id INTEGER PRIMARY KEY, path TEXT NOT NULL);",
     )?;
     db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES('schema', ?1)", params![SCHEMA.to_string()])?;
     Ok(())
@@ -49,13 +50,22 @@ impl Store {
     /// Restores what was saved over a fresh model; anything missing keeps the fresh value.
     pub fn load(&self, mut m: Model) -> (Model, Prefs) {
         let mut prefs = Prefs::default();
-        let Ok(json) = self.db.query_row("SELECT json FROM memfs WHERE id = 1", [], |r| r.get::<_, String>(0)) else {
-            return (m, prefs);
-        };
-        if let Ok(fs) = serde_json::from_str(&json) {
-            m.fs = fs;
+        // On a real disk node ids live only for one run: they are saved as paths (node_paths).
+        let local = m.fs.is_local();
+        if local {
+            let n: i64 = self.db.query_row("SELECT COUNT(*) FROM settings", [], |r| r.get(0)).unwrap_or(0);
+            if n == 0 {
+                return (m, prefs);
+            }
         } else {
-            return (m, prefs);
+            let Ok(json) = self.db.query_row("SELECT json FROM memfs WHERE id = 1", [], |r| r.get::<_, String>(0)) else {
+                return (m, prefs);
+            };
+            if let Ok(fs) = serde_json::from_str(&json) {
+                m.fs = fs;
+            } else {
+                return (m, prefs);
+            }
         }
         if let Ok(mut st) = self.db.prepare("SELECT node FROM favourites ORDER BY pos") {
             m.favourites = st.query_map([], |r| r.get::<_, u32>(0)).map(|it| it.flatten().collect()).unwrap_or_default();
@@ -153,6 +163,21 @@ impl Store {
             prefs.font = v;
         }
         prefs.tour_done = get("tour_done").as_deref() == Some("1");
+        if local {
+            let mut map = std::collections::HashMap::new();
+            if let Ok(mut st) = self.db.prepare("SELECT id, path FROM node_paths") {
+                let rows: Vec<(u32, String)> =
+                    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map(|it| it.flatten().collect()).unwrap_or_default();
+                for (old, path) in rows {
+                    if std::fs::symlink_metadata(&path).is_ok()
+                        && let Some(new) = m.fs.intern_path(std::path::Path::new(&path))
+                    {
+                        map.insert(old, new);
+                    }
+                }
+            }
+            m.remap_nodes(&map);
+        }
         (m, prefs)
     }
 
@@ -214,7 +239,16 @@ impl Store {
         set("more_open", if m.more_open { "1" } else { "0" }.to_string())?;
         set("font", serde_json::to_string(&prefs.font).unwrap_or_default())?;
         set("tour_done", if prefs.tour_done { "1" } else { "0" }.to_string())?;
-        tx.execute("INSERT OR REPLACE INTO memfs(id, json) VALUES(1, ?1)", params![serde_json::to_string(&m.fs).unwrap_or_default()])?;
+        tx.execute("DELETE FROM node_paths", [])?;
+        if m.fs.is_local() {
+            for n in m.referenced_nodes() {
+                if let Some(p) = m.fs.path_of(n) {
+                    tx.execute("INSERT INTO node_paths(id, path) VALUES(?1, ?2)", params![n, p.to_string_lossy()])?;
+                }
+            }
+        } else {
+            tx.execute("INSERT OR REPLACE INTO memfs(id, json) VALUES(1, ?1)", params![serde_json::to_string(&m.fs).unwrap_or_default()])?;
+        }
         tx.commit()
     }
 }

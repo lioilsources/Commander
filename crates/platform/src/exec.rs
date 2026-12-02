@@ -1,0 +1,540 @@
+//! The job worker (plan 9): plan first, then copy into `.<name>.part` files, keep times and
+//! permissions, never stop on one failed item, pause and cancel, and record how to undo.
+
+use crate::disk::{err_msg, free_space};
+use crate::trash::TrashBin;
+use commander_core::format;
+use commander_core::job::{DiskUndo, ItemError, Job, JobKind, JobOutcome, JobStatus};
+use commander_core::settings::OnConflict;
+use commander_core::text::{Lang, Msg, render};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+pub struct Control {
+    pub paused: AtomicBool,
+    pub cancel: AtomicBool,
+}
+
+pub enum ExecEvent {
+    Progress(JobStatus),
+    Done(JobOutcome),
+}
+
+/// The worker thread: jobs run one after another in the order they came (plan 9.3).
+pub struct Executor {
+    tx: Sender<Job>,
+    pub events: Receiver<ExecEvent>,
+    ctl: Arc<Control>,
+}
+
+impl Executor {
+    pub fn spawn(trash: Arc<dyn TrashBin>, wake: Arc<dyn Fn() + Send + Sync>) -> Executor {
+        let (tx, rx) = channel::<Job>();
+        let (etx, erx) = channel();
+        let ctl = Arc::new(Control::default());
+        let c2 = ctl.clone();
+        std::thread::Builder::new()
+            .name("commander-jobs".into())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    c2.cancel.store(false, Ordering::SeqCst);
+                    let etx2 = etx.clone();
+                    let w2 = wake.clone();
+                    let mut progress = |s: &JobStatus| {
+                        let _ = etx2.send(ExecEvent::Progress(s.clone()));
+                        w2();
+                    };
+                    let out = run_job(&job, trash.as_ref(), &c2, &mut progress);
+                    let _ = etx.send(ExecEvent::Done(out));
+                    c2.paused.store(false, Ordering::SeqCst);
+                    wake();
+                }
+            })
+            .expect("worker thread");
+        Executor { tx, events: erx, ctl }
+    }
+
+    pub fn submit(&self, job: Job) {
+        let _ = self.tx.send(job);
+    }
+    pub fn pause(&self) {
+        self.ctl.paused.store(true, Ordering::SeqCst);
+    }
+    pub fn resume(&self) {
+        self.ctl.paused.store(false, Ordering::SeqCst);
+    }
+    pub fn cancel(&self) {
+        self.ctl.cancel.store(true, Ordering::SeqCst);
+        self.ctl.paused.store(false, Ordering::SeqCst);
+    }
+}
+
+struct Run<'a> {
+    trash: &'a dyn TrashBin,
+    ctl: &'a Control,
+    progress: &'a mut dyn FnMut(&JobStatus),
+    st: JobStatus,
+    out: JobOutcome,
+    last: Instant,
+    started: Instant,
+}
+
+const CHUNK: usize = 1 << 20;
+
+/// Characters the target system does not allow in names (plan 9.3); replaced by `_`.
+pub fn sanitize(name: &str) -> String {
+    if cfg!(windows) {
+        let s: String = name.chars().map(|c| if "<>:\"/\\|?*".contains(c) || (c as u32) < 32 { '_' } else { c }).collect();
+        let t = s.trim_end_matches([' ', '.']);
+        if t.len() == s.len() { s } else { format!("{t}_") }
+    } else {
+        name.replace('/', "_")
+    }
+}
+
+fn exists(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok()
+}
+
+/// "name (2).ext" next to `p` (plan 9.2).
+pub fn unique(p: &Path) -> PathBuf {
+    let dir = p.parent().unwrap_or(Path::new(""));
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let is_dir = p.is_dir();
+    let (stem, ext) = commander_core::fs::split_ext(&name, is_dir);
+    (2..).map(|i| dir.join(format!("{stem} ({i}){ext}"))).find(|c| !exists(c)).expect("free name")
+}
+
+#[cfg(unix)]
+fn same_device(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::symlink_metadata(a), std::fs::metadata(b)) {
+        (Ok(x), Ok(y)) => x.dev() == y.dev(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn same_device(a: &Path, b: &Path) -> bool {
+    a.components().next() == b.components().next()
+}
+
+/// Files and bytes below a path (links count as one item, never followed).
+fn measure(p: &Path) -> (u64, u64) {
+    let Ok(m) = std::fs::symlink_metadata(p) else { return (0, 0) };
+    if m.is_dir() {
+        let mut items = 1;
+        let mut bytes = 0;
+        if let Ok(rd) = std::fs::read_dir(p) {
+            for e in rd.flatten() {
+                let (i, b) = measure(&e.path());
+                items += i;
+                bytes += b;
+            }
+        }
+        (items, bytes)
+    } else {
+        (1, m.len())
+    }
+}
+
+pub fn run_job(job: &Job, trash: &dyn TrashBin, ctl: &Control, progress: &mut dyn FnMut(&JobStatus)) -> JobOutcome {
+    let verb = match &job.kind {
+        JobKind::Transfer { mv: true, .. } => "run.move",
+        JobKind::Transfer { mv: false, .. } => "run.copy",
+        JobKind::Trash { .. } => "run.trash",
+        JobKind::Undo { .. } => "run.undo",
+        _ => "run.other",
+    };
+    let mut r = Run {
+        trash,
+        ctl,
+        progress,
+        st: JobStatus { id: job.id, verb: Msg::new(verb), ..Default::default() },
+        out: JobOutcome { id: job.id, ..Default::default() },
+        last: Instant::now() - Duration::from_secs(1),
+        started: Instant::now(),
+    };
+    match &job.kind {
+        JobKind::Transfer { mv, policy, items, dst } => r.transfer(*mv, *policy, items, dst),
+        JobKind::Trash { items } => {
+            r.st.total_items = items.len() as u64;
+            for p in items {
+                if r.stopped() {
+                    break;
+                }
+                match r.trash.trash(p) {
+                    Ok(t) => {
+                        r.out.undo.push(DiskUndo::RestoreTrash(t));
+                        r.out.done += 1;
+                    }
+                    Err(e) => r.fail(p, &e),
+                }
+                r.st.done_items += 1;
+                r.tick(true);
+            }
+        }
+        JobKind::NewFolder { path } => match std::fs::create_dir(path) {
+            Ok(()) => {
+                r.out.undo.push(DiskUndo::RemoveCreated(path.clone()));
+                r.out.done = 1;
+            }
+            Err(e) => r.out.refused = Some(err_msg(&e)),
+        },
+        JobKind::Rename { from, to } => {
+            if exists(to) && !same_name_ignoring_case(from, to) {
+                r.out.refused = Some(Msg::new("hint.name_exists"));
+            } else {
+                match std::fs::rename(from, to) {
+                    Ok(()) => {
+                        r.out.undo.push(DiskUndo::RenameBack { now: to.clone(), back: from.clone() });
+                        r.out.done = 1;
+                    }
+                    Err(e) => r.out.refused = Some(err_msg(&e)),
+                }
+            }
+        }
+        JobKind::Undo { steps, .. } => r.undo(steps),
+    }
+    r.out
+}
+
+fn same_name_ignoring_case(a: &Path, b: &Path) -> bool {
+    a.parent() == b.parent()
+        && a.file_name().map(|x| x.to_string_lossy().to_lowercase()) == b.file_name().map(|x| x.to_string_lossy().to_lowercase())
+}
+
+impl Run<'_> {
+    fn stopped(&mut self) -> bool {
+        while self.ctl.paused.load(Ordering::SeqCst) && !self.ctl.cancel.load(Ordering::SeqCst) {
+            if !self.st.paused {
+                self.st.paused = true;
+                self.tick(true);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if self.st.paused {
+            self.st.paused = false;
+            self.tick(true);
+        }
+        if self.ctl.cancel.load(Ordering::SeqCst) {
+            self.out.cancelled = true;
+            return true;
+        }
+        false
+    }
+
+    fn tick(&mut self, force: bool) {
+        if !force && self.last.elapsed() < Duration::from_millis(100) {
+            return;
+        }
+        self.last = Instant::now();
+        let secs = self.started.elapsed().as_secs_f64();
+        if self.st.done_bytes > 0 && secs > 1.0 && self.st.total_bytes > self.st.done_bytes {
+            let rate = self.st.done_bytes as f64 / secs;
+            self.st.secs_left = Some(((self.st.total_bytes - self.st.done_bytes) as f64 / rate) as u64);
+        }
+        (self.progress)(&self.st);
+    }
+
+    fn fail(&mut self, p: &Path, e: &io::Error) {
+        self.out.errors.push(ItemError {
+            path: p.to_string_lossy().into_owned(),
+            msg: err_msg(e),
+            detail: format!("{e} ({})", p.display()),
+        });
+    }
+
+    fn transfer(&mut self, mv: bool, policy: OnConflict, items: &[PathBuf], dst: &Path) {
+        // Preflight (plan 9.1): sizes, free space, whether the target can be written.
+        for p in items {
+            let (i, b) = measure(p);
+            self.st.total_items += i;
+            self.st.total_bytes += b;
+        }
+        let all_same = mv && items.iter().all(|p| same_device(p, dst));
+        if !all_same
+            && let Some(free) = free_space(dst)
+            && free < self.st.total_bytes
+        {
+            let disk = dst.ancestors().last().map(|_| volume_name(dst)).unwrap_or_default();
+            self.out.refused = Some(Msg::new("err.space").a("disk", disk).a("missing", format::size(Lang::Cs, self.st.total_bytes - free)));
+            return;
+        }
+        if !dst.is_dir() {
+            self.out.refused = Some(Msg::new("err.gone"));
+            return;
+        }
+        self.tick(true);
+        for p in items {
+            if self.stopped() {
+                break;
+            }
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let clean = sanitize(&name);
+            if clean != name {
+                self.out.renamed += 1;
+            }
+            self.put(p, &dst.join(clean), mv, policy, true);
+        }
+        self.tick(true);
+    }
+
+    /// One item into `dst`, resolving a clash by the policy; folders with the same name merge.
+    fn put(&mut self, src: &Path, dst: &Path, mv: bool, policy: OnConflict, record: bool) {
+        if self.stopped() {
+            return;
+        }
+        let meta = match std::fs::symlink_metadata(src) {
+            Ok(m) => m,
+            Err(e) => return self.fail(src, &e),
+        };
+        let mut dst = dst.to_path_buf();
+        if let Ok(dm) = std::fs::symlink_metadata(&dst) {
+            if meta.is_dir() && dm.is_dir() {
+                let kids: Vec<PathBuf> = match std::fs::read_dir(src) {
+                    Ok(rd) => rd.flatten().map(|e| e.path()).collect(),
+                    Err(e) => return self.fail(src, &e),
+                };
+                for k in kids {
+                    let n = k.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let clean = sanitize(&n);
+                    if clean != n {
+                        self.out.renamed += 1;
+                    }
+                    self.put(&k, &dst.join(clean), mv, policy, true);
+                }
+                if mv && std::fs::read_dir(src).map(|mut r| r.next().is_none()).unwrap_or(false) && std::fs::remove_dir(src).is_ok() {
+                    self.out.undo.push(DiskUndo::RemovedEmptyDir(src.to_path_buf()));
+                }
+                return;
+            }
+            self.out.conflicts += 1;
+            match policy {
+                OnConflict::Skip => {
+                    let (i, b) = measure(src);
+                    self.st.done_items += i;
+                    self.st.done_bytes += b;
+                    self.tick(false);
+                    return;
+                }
+                OnConflict::KeepBoth => dst = unique(&dst),
+                OnConflict::Replace => match self.trash.trash(&dst) {
+                    Ok(t) => self.out.undo.push(DiskUndo::RestoreTrash(t)),
+                    Err(e) => return self.fail(&dst, &e),
+                },
+            }
+        }
+        if mv && dst.parent().is_some_and(|p| same_device(src, p)) {
+            // Same disk: an instant rename (plan 6.14).
+            match std::fs::rename(src, &dst) {
+                Ok(()) => {
+                    let (i, b) = measure(&dst);
+                    self.st.done_items += i;
+                    self.st.done_bytes += b;
+                    self.out.done += 1;
+                    if record {
+                        self.out.undo.push(DiskUndo::MoveBack { now: dst.clone(), back: src.to_path_buf() });
+                    }
+                    self.tick(false);
+                    return;
+                }
+                Err(e) if e.kind() != io::ErrorKind::CrossesDevices => return self.fail(src, &e),
+                Err(_) => {}
+            }
+        }
+        let ok = self.copy_tree(src, &dst, &meta);
+        if !ok {
+            // Nothing half-made stays behind; the source stays where it was.
+            if exists(&dst) {
+                let _ = if dst.is_dir() { std::fs::remove_dir_all(&dst) } else { std::fs::remove_file(&dst) };
+            }
+            return;
+        }
+        if mv {
+            // Across disks: copy, check the size, only then remove the source (plan 9.3).
+            let (_, a) = measure(src);
+            let (_, b) = measure(&dst);
+            if a != b {
+                self.fail(src, &io::Error::other("size differs after copy"));
+                return;
+            }
+            let rm = if meta.is_dir() { std::fs::remove_dir_all(src) } else { std::fs::remove_file(src) };
+            if let Err(e) = rm {
+                self.fail(src, &e);
+            }
+            if record {
+                self.out.undo.push(DiskUndo::MoveBack { now: dst.clone(), back: src.to_path_buf() });
+            }
+        } else if record {
+            self.out.undo.push(DiskUndo::RemoveCreated(dst.clone()));
+        }
+        self.out.done += 1;
+    }
+
+    /// Copies a file, folder or link to a free `dst`. Returns false when it did not finish.
+    fn copy_tree(&mut self, src: &Path, dst: &Path, meta: &std::fs::Metadata) -> bool {
+        if self.stopped() {
+            return false;
+        }
+        if meta.file_type().is_symlink() {
+            let r = copy_link(src, dst);
+            self.st.done_items += 1;
+            if let Err(e) = r {
+                self.fail(src, &e);
+                return false;
+            }
+            return true;
+        }
+        if meta.is_dir() {
+            if let Err(e) = std::fs::create_dir(dst) {
+                self.fail(dst, &e);
+                return false;
+            }
+            self.st.done_items += 1;
+            let kids: Vec<PathBuf> = match std::fs::read_dir(src) {
+                Ok(rd) => rd.flatten().map(|e| e.path()).collect(),
+                Err(e) => {
+                    self.fail(src, &e);
+                    return false;
+                }
+            };
+            let mut ok = true;
+            for k in kids {
+                let Ok(km) = std::fs::symlink_metadata(&k) else { continue };
+                let n = k.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let clean = sanitize(&n);
+                if clean != n {
+                    self.out.renamed += 1;
+                }
+                // One failed item does not stop the rest (plan 9.3).
+                ok &= self.copy_tree(&k, &dst.join(clean), &km);
+                if self.out.cancelled {
+                    return false;
+                }
+            }
+            let _ = std::fs::set_permissions(dst, meta.permissions());
+            let _ = set_mtime(dst, meta);
+            return ok;
+        }
+        self.copy_file(src, dst, meta)
+    }
+
+    fn copy_file(&mut self, src: &Path, dst: &Path, meta: &std::fs::Metadata) -> bool {
+        let name = dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let part = dst.with_file_name(format!(".{name}.part"));
+        let r = (|| -> io::Result<bool> {
+            // Instant copy where the file system can do it (plan 9.3, `reflink-copy`).
+            if reflink_copy::reflink(src, &part).is_ok() {
+                self.st.done_bytes += meta.len();
+            } else {
+                let mut i = std::fs::File::open(src)?;
+                let mut o = std::fs::File::create(&part)?;
+                let mut buf = vec![0u8; CHUNK];
+                loop {
+                    if self.stopped() {
+                        return Ok(false);
+                    }
+                    let n = i.read(&mut buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    o.write_all(&buf[..n])?;
+                    self.st.done_bytes += n as u64;
+                    self.tick(false);
+                }
+                o.sync_all()?;
+            }
+            let _ = std::fs::set_permissions(&part, meta.permissions());
+            set_mtime(&part, meta)?;
+            std::fs::rename(&part, dst)?;
+            Ok(true)
+        })();
+        self.st.done_items += 1;
+        self.tick(false);
+        match r {
+            Ok(true) => true,
+            Ok(false) => {
+                let _ = std::fs::remove_file(&part);
+                false
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                self.fail(src, &e);
+                false
+            }
+        }
+    }
+
+    fn undo(&mut self, steps: &[DiskUndo]) {
+        self.st.total_items = steps.len() as u64;
+        for s in steps.iter().rev() {
+            let r = match s {
+                // What the operation made goes to the trash, never away for good.
+                DiskUndo::RemoveCreated(p) => self.trash.trash(p).map(|_| ()),
+                DiskUndo::RestoreTrash(t) => self.trash.restore(t),
+                DiskUndo::MoveBack { now, back } => self.move_back(now, back),
+                DiskUndo::RenameBack { now, back } => std::fs::rename(now, back),
+                DiskUndo::RemovedEmptyDir(p) => std::fs::create_dir(p),
+            };
+            match r {
+                Ok(()) => self.out.done += 1,
+                Err(e) => {
+                    let p = match s {
+                        DiskUndo::RemoveCreated(p) | DiskUndo::RemovedEmptyDir(p) => p.clone(),
+                        DiskUndo::RestoreTrash(t) => t.original.clone(),
+                        DiskUndo::MoveBack { now, .. } | DiskUndo::RenameBack { now, .. } => now.clone(),
+                    };
+                    self.fail(&p, &e);
+                }
+            }
+            self.st.done_items += 1;
+            self.tick(false);
+        }
+    }
+
+    fn move_back(&mut self, now: &Path, back: &Path) -> io::Result<()> {
+        match std::fs::rename(now, back) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
+                let meta = std::fs::symlink_metadata(now)?;
+                if !self.copy_tree(now, back, &meta) {
+                    return Err(io::Error::other("copy back failed"));
+                }
+                if meta.is_dir() { std::fs::remove_dir_all(now) } else { std::fs::remove_file(now) }
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn copy_link(src: &Path, dst: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(std::fs::read_link(src)?, dst)
+}
+
+#[cfg(not(unix))]
+fn copy_link(_src: &Path, _dst: &Path) -> io::Result<()> {
+    // Links are skipped where the target cannot make them (plan 9.3).
+    Err(io::Error::new(io::ErrorKind::Unsupported, "links are not copied here"))
+}
+
+fn volume_name(p: &Path) -> String {
+    crate::disk::drives()
+        .into_iter()
+        .filter(|(_, mp)| p.starts_with(mp))
+        .max_by_key(|(_, mp)| mp.components().count())
+        .map(|(n, _)| n)
+        .unwrap_or_else(|| render(Lang::Cs, &Msg::new("place.home")))
+}
+
+/// Keeps the time of change (plan 9.3).
+fn set_mtime(p: &Path, meta: &std::fs::Metadata) -> io::Result<()> {
+    let t = meta.modified()?;
+    std::fs::set_times(p, std::fs::FileTimes::new().set_modified(t))
+}

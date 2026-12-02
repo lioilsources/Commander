@@ -15,9 +15,9 @@ cargo xtask shots     # deterministic screenshots
 ```
 
 ## Mapa
-- `crates/core` — model, gramatika tahu (`resolve`), místa (`MemPlace`), operace, žurnál. Nezná ui ani platform.
+- `crates/core` — model, gramatika tahu (`resolve`), `MemFs` (cvičná data i zrcadlo disku), úlohy (`job.rs`, `local.rs`), žurnál. Nezná ui ani platform.
 - `crates/ui` — egui: panely, sloupce, řadič tahu, formuláře, odkladiště.
-- `crates/platform` — vše systémově specifické.
+- `crates/platform` — disk: výpisy, koš s lístkem, sledování složek, vykonavatel úloh (`exec.rs`).
 - `crates/app`, `crates/web` — binárky (nativní, wasm).
 - `xtask/` — pomocné úlohy (žádné bash skripty).
 - `data/` — `kinds.toml`, cvičný strom; `i18n/` — `cs.tsv`, `en.tsv`.
@@ -31,6 +31,7 @@ cargo xtask shots     # deterministic screenshots
 - Nebezpečná nastavení (6.2) se nikdy neukládají; `clear_one_shot` před každým zápisem.
 - Tabulky 5.4/5.5 jsou testy gramatiky v `crates/core/tests/`.
 - Texty UI jen přes katalogy `i18n/*.tsv`, oba jazyky najednou.
+- Testy disku jen v dočasných složkách a s `FolderTrash`, nikdy uživatelův koš.
 - Rust toolchain: když `cargo` není v PATH, je v `~/.rustup/toolchains/stable-*/bin`.
 
 ## Kam dál

@@ -120,9 +120,21 @@ pub struct Shelf {
 pub enum Undo {
     RemoveCreated(NodeId),
     RestoreTrash(TrashToken),
-    MoveBack { node: NodeId, parent: NodeId, name: String },
-    RenameBack { node: NodeId, name: String },
-    ModeBack { node: NodeId, mode: u32 },
+    MoveBack {
+        node: NodeId,
+        parent: NodeId,
+        name: String,
+    },
+    RenameBack {
+        node: NodeId,
+        name: String,
+    },
+    ModeBack {
+        node: NodeId,
+        mode: u32,
+    },
+    /// A step on a real disk; undone by a job on the worker (F2).
+    Disk(crate::job::DiskUndo),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -146,6 +158,8 @@ pub enum Sheet {
     TrashConfirm { panel: PanelId, items: Vec<NodeId>, files: u64, dirs: u64, bytes: u64 },
     /// Placeholder for later phases ("+ Sdílená složka" until F7).
     Later,
+    /// "Podrobnosti" of the last operation's failed items (plan 9.5).
+    Errors,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -177,6 +191,36 @@ pub struct Model {
     pub generation: u64,
     #[serde(skip)]
     cache: RowCache,
+    // ---------------- real disk (F2); never persisted
+    /// Work for the host: folder listings and jobs (plan 12.2 `Action`).
+    #[serde(skip)]
+    pub actions: Vec<crate::job::Action>,
+    #[serde(skip)]
+    pub running: Option<crate::job::JobStatus>,
+    /// Jobs handed to the worker and not finished yet.
+    #[serde(skip)]
+    pub jobs: BTreeMap<crate::job::JobId, JobMeta>,
+    #[serde(default)]
+    pub next_job: crate::job::JobId,
+    #[serde(skip)]
+    pub list_errors: BTreeMap<NodeId, Msg>,
+    #[serde(skip)]
+    pub last_errors: Vec<crate::job::ItemError>,
+    #[serde(skip)]
+    pub(crate) pending_edit: Option<(PanelId, std::path::PathBuf)>,
+    #[serde(skip)]
+    pub(crate) requested: BTreeSet<NodeId>,
+    #[serde(skip)]
+    pub(crate) tree_listed: BTreeSet<NodeId>,
+}
+
+/// What the model remembers about a job until it is done.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JobMeta {
+    pub label: Msg,
+    pub undo_of: Option<usize>,
+    pub from_basket: Option<BasketId>,
+    pub refresh: Vec<std::path::PathBuf>,
 }
 
 /// Rows of both panels for the current state; the UI asks for them many times per frame
@@ -237,6 +281,15 @@ impl Model {
             removed_places: vec![],
             generation: 0,
             cache: RowCache::default(),
+            actions: vec![],
+            running: None,
+            jobs: BTreeMap::new(),
+            next_job: 1,
+            list_errors: BTreeMap::new(),
+            last_errors: vec![],
+            pending_edit: None,
+            requested: BTreeSet::new(),
+            tree_listed: BTreeSet::new(),
         };
         for p in [PanelId::Left, PanelId::Right] {
             let t = m.folder_tab(home, home);
@@ -554,6 +607,11 @@ impl Model {
 
     /// "Zpět" holds while its premises hold: replaying it on a copy of the tree succeeds.
     pub fn undo_valid(&self, j: &JournalEntry) -> bool {
+        let disk: Vec<crate::job::DiskUndo> =
+            j.steps.iter().filter_map(|s| if let Undo::Disk(d) = s { Some(d.clone()) } else { None }).collect();
+        if !disk.is_empty() {
+            return !self.jobs.values().any(|m| m.undo_of.is_some()) && crate::job::undo_steps_valid(&disk);
+        }
         let mut fs = self.fs.clone();
         run_undo(&mut fs, &j.steps).is_ok()
     }
@@ -597,6 +655,7 @@ pub fn run_undo(fs: &mut MemFs, steps: &[Undo]) -> Result<(), UndoBroken> {
                 }
                 fs.node_mut(*node).mode = *mode;
             }
+            Undo::Disk(_) => {}
         }
     }
     Ok(())

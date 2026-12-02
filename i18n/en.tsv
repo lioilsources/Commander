@@ -290,3 +290,37 @@ tour.next	Next
 tour.done	Done
 place.home	Home
 ui.marked_short	✓ {n} · {size}
+run.copy	Copying
+run.move	Moving
+run.trash	Moving to the trash
+run.undo	Undoing
+run.other	Working
+ui.progress	{verb} {done}/{total} · {bytes} of {all}
+ui.left	 · {t} left
+time.secs	{n} s
+time.mins	{n} min
+ui.pause	Pause
+ui.resume	Resume
+ui.cancel_job	Cancel
+ui.paused	paused
+ui.details	Details
+ui.errors_title	What did not work
+notice.cancelled	cancelled
+err.permission	You do not have permission for this.
+err.space	There is not enough space on {disk}. {missing} is missing.
+err.space_short	There is not enough space on the disk.
+err.in_use	Another app is using the file right now.
+err.gone	Someone moved or deleted the file in the meantime.
+err.readonly	You cannot write to this disk.
+err.network	The shared folder does not respond. Check the connection.
+err.too_long	The name is too long for this disk.
+err.other	Something went wrong.
+err.mac_access	Commander has no access to this folder. Allow it in System Settings › Privacy & Security › Full Disk Access.
+hint.sandbox	Test mode: you can only write into the CommanderTest folder.
+ui.sandbox	Test mode — writing only into the CommanderTest folder.
+notice.conflicts.one	{n} same name
+notice.conflicts.other	{n} same names
+notice.names_changed.one	{n} name adjusted
+notice.names_changed.other	{n} names adjusted
+notice.failed.one	{n} item failed
+notice.failed.other	{n} items failed

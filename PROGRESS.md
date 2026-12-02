@@ -5,7 +5,7 @@ další fáze začíná až po něm (pravidlo 0.4).
 
 ## Web olin.now
 - [x] Stránka s 24 návrhy, podstránka „Jak se ovládá" (lioilsources/ol1n.now#111, 2026-12-01)
-- [ ] Odkazy na Discussions a `play:` s webovým demem — až bude veřejné repo a Pages
+- [x] Odkazy na Discussions a `play:` s webovým demem (lioilsources/ol1n.now#113)
 
 ## F0 — Ověření rizik
 - [ ] S1 tah mezi vlastními okny — čeká na tři systémy; F1 jede na záloze (vnořené odkladiště)
@@ -32,7 +32,7 @@ Souhrn: `Prompts/02-COMMANDER_F0_PLAN.md`.
 - [x] 12 navigace 4.2 a sloupce míst 4.3
 - [x] 13 perzistence SQLite, obnova záložek
 - [x] 14 ukázka při prvním spuštění
-- [x] 15 `crates/web` (demo; nasazení na Pages v CI po vzniku repa)
+- [x] 15 `crates/web`, demo na https://lioilsources.github.io/Commander/
 - [x] 16 `cargo xtask shots`
 
 Testy: 51 řádků gramatiky (5.4 a 5.5), vlastnostní test operací se Zpět (200 případů),
@@ -40,5 +40,19 @@ Testy: 51 řádků gramatiky (5.4 a 5.5), vlastnostní test operací se Zpět (2
 
 Dogfood F1 (Ol1n): viz plán 14, F1.
 
-## F2 až F8
-- [ ] čeká na dogfood F1
+## F2 — Skutečný disk (rozpracováno 2026-12-02, bez dogfoodu F1 na pokyn Ol1na)
+- [x] `LocalPlace` jako zrcadlo s výpisy složek (`fs.rs`, `local.rs`, `platform::disk`)
+- [x] operace podle kapitoly 9: předletová kontrola místa, konflikty, `.part`, čas změny a práva, chyba jedné položky nezastaví zbytek, pauza a zrušení
+- [x] koš se Zpět (macOS NSFileManager, Linux a Windows `trash`)
+- [x] sledování složek (`notify`), domovská složka a disky (`sysinfo`), skryté položky
+- [x] chyby lidskou řečí (9.5) a Podrobnosti
+- [x] pískoviště `~/CommanderTest`, `--no-sandbox`, `--sandbox`
+- [x] vlastnostní test operací a Zpět nad dočasnou složkou (M2)
+- [ ] totéž na Windows a Linuxu (CI to spouští)
+- [ ] kopie 10 000 souborů a 20 GB, zrušení a vrácení (měření)
+- [ ] průběžné načítání Naplocho
+
+Rozhodnutí: `docs/decisions/F2-disk.md`.
+
+## F3 až F8
+- [ ] nezačato

@@ -461,8 +461,13 @@ fn list(s: &mut CommanderUi, ui: &mut egui::Ui, p: &Painter, r: Rect, pid: Panel
     let cp = p.with_clip_rect(r);
     let wide = r.width() > 420.0;
     if rows.is_empty() {
-        let key = if in_basket { "ui.basket_empty" } else { "ui.empty_folder" };
-        txt(&cp, r.left_top() + vec2(CHECK_W + 8.0, 12.0), Align2::LEFT_TOP, &s.t(key), font(TEXT), CYAN_TEXT);
+        let err = s.model.folder(pid).and_then(|pl| s.model.list_errors.get(&pl.dir)).cloned();
+        let text = match err {
+            Some(m) => s.r(&m),
+            None => s.t(if in_basket { "ui.basket_empty" } else { "ui.empty_folder" }),
+        };
+        let g = cp.layout(text, font(TEXT), CYAN_TEXT, r.width() - CHECK_W - 24.0);
+        cp.galley(r.left_top() + vec2(CHECK_W + 8.0, 12.0), g, CYAN_TEXT);
     }
     let first = (off / rh).floor() as usize;
     let last = (((off + view) / rh).ceil() as usize).min(rows.len());
@@ -616,7 +621,8 @@ pub(crate) fn chip_summary(s: &CommanderUi, a: ActionId) -> Option<(String, bool
 
 fn action_chip(s: &mut CommanderUi, p: &Painter, r: Rect, a: ActionId) {
     s.frame.chip_rects.insert(a, r);
-    let gated = matches!(a, ActionId::Sync | ActionId::Perms | ActionId::Owner);
+    let gated = matches!(a, ActionId::Sync | ActionId::Perms | ActionId::Owner)
+        || (s.model.fs.is_local() && matches!(a, ActionId::Pack | ActionId::Unpack));
     let grabbed = matches!(s.dragging(), Some(ref src) if Some(src.clone()) == a.source(&s.model.settings));
     let summary = chip_summary(s, a);
     let danger = summary.as_ref().is_some_and(|x| x.1);
@@ -660,19 +666,69 @@ fn action_chip(s: &mut CommanderUi, p: &Painter, r: Rect, a: ActionId) {
 fn queue_bar(s: &mut CommanderUi, p: &Painter, r: Rect) {
     p.rect_filled(r, 0.0, BLACK);
     let lr = txt(p, pos2(r.left() + 14.0, r.center().y), Align2::LEFT_CENTER, &s.t("ui.queue"), bold(SMALL), CYAN_TEXT);
-    let msg = match &s.model.notice {
-        Some(m) => s.r(m),
-        None => s.t("ui.ready"),
-    };
     let gear = Rect::from_center_size(pos2(r.right() - 22.0, r.center().y), vec2(32.0, 32.0));
     let undo = Rect::from_min_size(pos2(gear.left() - 84.0, r.top() + 6.0), vec2(76.0, r.height() - 12.0));
-    let practice = s.t("ui.practice");
-    let pw = text_w(p, &practice, &font(SMALL));
-    let practice_x = undo.left() - 16.0;
-    let msg = elide(p, &msg, &font(TEXT), practice_x - pw - lr.right() - 40.0);
+    let mut right = undo.left() - 10.0;
+    let lang = s.model.lang;
+    // Running operation: count, size, time left, Pause and Cancel (plan 9.4).
+    let msg = if let Some(st) = s.model.running.clone() {
+        let cancel = Rect::from_min_size(pos2(right - 80.0, r.top() + 6.0), vec2(80.0, r.height() - 12.0));
+        let pause = Rect::from_min_size(pos2(cancel.left() - 106.0, r.top() + 6.0), vec2(100.0, r.height() - 12.0));
+        button(p, cancel, &s.t("ui.cancel_job"), RED, WHITE);
+        s.click(cancel, Click::I(Intent::CancelJob));
+        let (k, i) = if st.paused { ("ui.resume", Intent::ResumeJob) } else { ("ui.pause", Intent::PauseJob) };
+        button(p, pause, &s.t(k), GREY, BLACK);
+        s.click(pause, Click::I(i));
+        right = pause.left() - 10.0;
+        let mut m = Msg::new("ui.progress")
+            .m("verb", st.verb.clone())
+            .a("done", format::count(lang, st.done_items))
+            .a("total", format::count(lang, st.total_items))
+            .a("bytes", format::size(lang, st.done_bytes))
+            .a("all", format::size(lang, st.total_bytes));
+        let mut t = s.r(&m);
+        if st.paused {
+            t = format!("{t} · {}", s.t("ui.paused"));
+        } else if let Some(sec) = st.secs_left {
+            let left = if sec < 90 { Msg::new("time.secs").n(sec) } else { Msg::new("time.mins").n(sec.div_ceil(60)) };
+            m = Msg::new("ui.left").m("t", left);
+            t.push_str(&s.r(&m));
+        }
+        let frac = if st.total_bytes > 0 {
+            st.done_bytes as f32 / st.total_bytes as f32
+        } else if st.total_items > 0 {
+            st.done_items as f32 / st.total_items as f32
+        } else {
+            0.0
+        };
+        let bar = Rect::from_min_max(pos2(lr.right() + 14.0, r.bottom() - 5.0), pos2(right, r.bottom() - 2.0));
+        p.rect_filled(bar, 1.5, Color32::from_gray(0x33));
+        p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac.clamp(0.0, 1.0), bar.height())), 1.5, CYAN_TEXT);
+        t
+    } else {
+        match &s.model.notice {
+            Some(m) => s.r(m),
+            None => s.t("ui.ready"),
+        }
+    };
+    if s.model.running.is_none() && !s.model.last_errors.is_empty() {
+        let d = Rect::from_min_size(pos2(right - 120.0, r.top() + 6.0), vec2(116.0, r.height() - 12.0));
+        button(p, d, &s.t("ui.details"), GREY, BLACK);
+        s.click(d, Click::I(Intent::ShowErrors));
+        right = d.left() - 10.0;
+    }
+    let side = if s.model.fs.is_local() {
+        if s.model.fs.sandbox.is_some() { s.t("ui.sandbox") } else { String::new() }
+    } else {
+        s.t("ui.practice")
+    };
+    let pw = text_w(p, &side, &font(SMALL));
+    let msg = elide(p, &msg, &font(TEXT), (right - pw - 24.0 - lr.right() - 14.0).max(60.0));
     txt(p, pos2(lr.right() + 14.0, r.center().y), Align2::LEFT_CENTER, &msg, font(TEXT), WHITE);
-    txt(p, pos2(practice_x, r.center().y), Align2::RIGHT_CENTER, &practice, font(SMALL), CYAN_TEXT);
-    let can = s.model.can_undo().is_some();
+    if !side.is_empty() {
+        txt(p, pos2(right - 6.0, r.center().y), Align2::RIGHT_CENTER, &side, font(SMALL), CYAN_TEXT);
+    }
+    let can = s.model.can_undo().is_some() && s.model.running.is_none();
     button(p, undo, &s.t("ui.undo"), if can { GREY } else { Color32::from_gray(0x44) }, if can { BLACK } else { Color32::from_gray(0x88) });
     if can {
         s.click(undo, Click::I(Intent::Undo));
@@ -847,6 +903,28 @@ pub(crate) fn sheets(s: &mut CommanderUi, ctx: &egui::Context, main: Rect) {
             button(&p, no, &s.t("ui.cancel"), TEAL, BLACK);
             s.click(ok, Click::I(Intent::ConfirmSheet));
             s.click(no, Click::I(Intent::CancelSheet));
+        }
+        Sheet::Errors => {
+            let errs = s.model.last_errors.clone();
+            let h = (120.0 + errs.len().min(10) as f32 * 44.0).min(main.height() - 80.0);
+            let (p, r) = modal(s, ctx, main, vec2(640.0, h));
+            txt(&p, r.left_top() + vec2(24.0, 22.0), Align2::LEFT_TOP, &s.t("ui.errors_title"), bold(20.0), BLACK);
+            for (i, e) in errs.iter().take(10).enumerate() {
+                let y = r.top() + 62.0 + i as f32 * 44.0;
+                let line = format!("{} — {}", e.path.rsplit(['/', '\\']).next().unwrap_or(&e.path), s.r(&e.msg));
+                txt(&p, pos2(r.left() + 24.0, y), Align2::LEFT_TOP, &elide(&p, &line, &bold(TEXT), r.width() - 48.0), bold(TEXT), BLACK);
+                txt(
+                    &p,
+                    pos2(r.left() + 24.0, y + 19.0),
+                    Align2::LEFT_TOP,
+                    &elide(&p, &e.detail, &font(SMALL), r.width() - 48.0),
+                    font(SMALL),
+                    Color32::from_gray(0x33),
+                );
+            }
+            let ok = Rect::from_min_size(pos2(r.right() - 130.0, r.bottom() - 54.0), vec2(106.0, 36.0));
+            button(&p, ok, &s.t("ui.ok"), BLUE, WHITE);
+            s.click(ok, Click::I(Intent::CancelSheet));
         }
         Sheet::Later => {
             let (p, r) = modal(s, ctx, main, vec2(520.0, 170.0));

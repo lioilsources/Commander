@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 commander-core = { path = "crates/core" }
 commander-ui = { path = "crates/ui" }
+commander-platform = { path = "crates/platform" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"

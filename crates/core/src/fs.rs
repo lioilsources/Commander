@@ -3,7 +3,8 @@
 //! (docs/decisions/F1-memfs.md).
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 pub type NodeId = u32;
 
@@ -37,6 +38,12 @@ pub struct Node {
     pub mode: u32,
     pub owner: String,
     pub group: String,
+    /// A symbolic link on a real disk (never followed, plan 6.7, 9.3).
+    #[serde(default)]
+    pub link: bool,
+    /// Hidden or system attribute on a real disk (plan 10.2).
+    #[serde(default)]
+    pub attr_hidden: bool,
 }
 
 impl Node {
@@ -50,7 +57,7 @@ impl Node {
         }
     }
     pub fn hidden(&self) -> bool {
-        self.name.starts_with('.') || self.name == "desktop.ini" || self.name == "Thumbs.db"
+        self.attr_hidden || self.name.starts_with('.') || self.name == "desktop.ini" || self.name == "Thumbs.db"
     }
     pub fn ext(&self) -> Option<String> {
         if self.is_dir() {
@@ -76,6 +83,21 @@ pub enum RootKind {
 pub struct Root {
     pub node: NodeId,
     pub kind: RootKind,
+    /// Real path of a root on disk; None for practice files.
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+/// One entry of a real folder listing (plan 10.1 `Entry`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EntryInfo {
+    pub name: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub mtime: i64,
+    pub mode: u32,
+    pub link: bool,
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +126,10 @@ pub struct MemFs {
     pub trash: NodeId,
     index: HashMap<(NodeId, String), NodeId>,
     version: u64,
+    /// Folders of a real disk whose contents were not read yet.
+    unlisted: HashSet<NodeId>,
+    /// Writing is allowed only inside this folder (plan 13, sandbox).
+    pub sandbox: Option<NodeId>,
 }
 
 impl PartialEq for MemFs {
@@ -118,18 +144,29 @@ struct MemFsRaw {
     next: NodeId,
     roots: Vec<Root>,
     trash: NodeId,
+    #[serde(default)]
+    sandbox: Option<NodeId>,
 }
 
 impl From<MemFsRaw> for MemFs {
     fn from(r: MemFsRaw) -> MemFs {
         let index = r.nodes.iter().filter_map(|(id, n)| n.parent.map(|p| ((p, n.name.clone()), *id))).collect();
-        MemFs { nodes: r.nodes, next: r.next, roots: r.roots, trash: r.trash, index, version: 0 }
+        MemFs {
+            nodes: r.nodes,
+            next: r.next,
+            roots: r.roots,
+            trash: r.trash,
+            index,
+            version: 0,
+            unlisted: HashSet::new(),
+            sandbox: r.sandbox,
+        }
     }
 }
 
 impl From<MemFs> for MemFsRaw {
     fn from(m: MemFs) -> MemFsRaw {
-        MemFsRaw { nodes: m.nodes, next: m.next, roots: m.roots, trash: m.trash }
+        MemFsRaw { nodes: m.nodes, next: m.next, roots: m.roots, trash: m.trash, sandbox: m.sandbox }
     }
 }
 
@@ -141,7 +178,16 @@ impl Default for MemFs {
 
 impl MemFs {
     pub fn new() -> Self {
-        let mut fs = MemFs { nodes: BTreeMap::new(), next: 1, roots: vec![], trash: 0, index: HashMap::new(), version: 0 };
+        let mut fs = MemFs {
+            nodes: BTreeMap::new(),
+            next: 1,
+            roots: vec![],
+            trash: 0,
+            index: HashMap::new(),
+            version: 0,
+            unlisted: HashSet::new(),
+            sandbox: None,
+        };
         fs.trash = fs.alloc(Node {
             name: ".trash".into(),
             parent: None,
@@ -150,6 +196,8 @@ impl MemFs {
             mode: 0o700,
             owner: "ja".into(),
             group: "ja".into(),
+            link: false,
+            attr_hidden: false,
         });
         fs
     }
@@ -170,8 +218,10 @@ impl MemFs {
             mode: 0o755,
             owner: "ja".into(),
             group: "ja".into(),
+            link: false,
+            attr_hidden: false,
         });
-        self.roots.push(Root { node: id, kind });
+        self.roots.push(Root { node: id, kind, path: None });
         id
     }
 
@@ -265,7 +315,136 @@ impl MemFs {
     }
 
     pub fn writable(&self, dir: NodeId) -> bool {
-        self.nodes.get(&dir).is_some_and(|n| n.is_dir() && n.mode & 0o200 != 0)
+        self.nodes.get(&dir).is_some_and(|n| n.is_dir() && n.mode & 0o200 != 0) && self.in_sandbox(dir)
+    }
+
+    /// Inside the sandbox folder, or no sandbox at all.
+    pub fn in_sandbox(&self, id: NodeId) -> bool {
+        self.sandbox.is_none_or(|sb| self.is_ancestor_or_self(sb, id))
+    }
+
+    // ------------------------------------------------------------ real disk mirror
+
+    /// Adds a root backed by a real folder; its contents are read on demand.
+    pub fn add_disk_root(&mut self, name: &str, kind: RootKind, path: &Path) -> NodeId {
+        let id = self.add_root(name, kind, 0);
+        if let Some(r) = self.roots.iter_mut().find(|r| r.node == id) {
+            r.path = Some(path.to_string_lossy().into_owned());
+        }
+        self.unlisted.insert(id);
+        id
+    }
+
+    pub fn is_local(&self) -> bool {
+        self.roots.iter().any(|r| r.path.is_some())
+    }
+
+    /// The folder will be read again next time it is needed.
+    pub fn replace_listing_later(&mut self, dir: NodeId) {
+        if self.is_local() && self.get(dir).is_some_and(|n| n.is_dir()) {
+            self.unlisted.insert(dir);
+        }
+    }
+
+    pub fn needs_listing(&self, dir: NodeId) -> bool {
+        self.unlisted.contains(&dir)
+    }
+
+    /// Real path of a node, from its root's path and the names below it.
+    pub fn path_of(&self, id: NodeId) -> Option<PathBuf> {
+        let root = self.root_of(id)?;
+        let base = self.roots.iter().find(|r| r.node == root)?.path.clone()?;
+        let mut p = PathBuf::from(base);
+        for n in self.names_between(root, id).into_iter().skip(1) {
+            p.push(n);
+        }
+        Some(p)
+    }
+
+    /// Finds or creates the node for a real path under one of the roots (deepest root wins).
+    /// New folders on the way are created unlisted.
+    pub fn intern_path(&mut self, path: &Path) -> Option<NodeId> {
+        let (root, base) = self
+            .roots
+            .iter()
+            .filter_map(|r| r.path.as_ref().map(|p| (r.node, PathBuf::from(p))))
+            .filter(|(_, p)| path.starts_with(p))
+            .max_by_key(|(_, p)| p.components().count())?;
+        let rest = path.strip_prefix(&base).ok()?;
+        let mut cur = root;
+        for c in rest.components() {
+            let name = c.as_os_str().to_string_lossy().into_owned();
+            cur = match self.child_by_name(cur, &name) {
+                Some(n) => n,
+                None => {
+                    let id = self.alloc(Node {
+                        name: name.clone(),
+                        parent: None,
+                        kind: NodeKind::Dir { children: vec![] },
+                        mtime: 0,
+                        mode: 0o755,
+                        owner: String::new(),
+                        group: String::new(),
+                        link: false,
+                        attr_hidden: false,
+                    });
+                    self.attach(id, cur);
+                    self.unlisted.insert(id);
+                    id
+                }
+            };
+        }
+        Some(cur)
+    }
+
+    /// Replaces the contents of `dir` with a fresh listing. Entries keep their node ids by name,
+    /// so marks and baskets survive a refresh (plan 10.2: folders refresh by themselves).
+    pub fn replace_listing(&mut self, dir: NodeId, entries: Vec<EntryInfo>) {
+        if !self.exists(dir) {
+            return;
+        }
+        self.unlisted.remove(&dir);
+        let names: HashSet<String> = entries.iter().map(|e| e.name.clone()).collect();
+        let gone: Vec<NodeId> = self.children(dir).iter().copied().filter(|c| !names.contains(&self.node(*c).name)).collect();
+        for g in gone {
+            self.remove(g);
+        }
+        for e in entries {
+            match self.child_by_name(dir, &e.name) {
+                Some(id) if self.node(id).is_dir() == e.is_dir => {
+                    let n = self.node_mut(id);
+                    n.mtime = e.mtime;
+                    n.mode = e.mode;
+                    n.link = e.link;
+                    n.attr_hidden = e.hidden;
+                    if let NodeKind::File { size, .. } = &mut n.kind {
+                        *size = e.size;
+                    }
+                }
+                other => {
+                    if let Some(id) = other {
+                        self.remove(id);
+                    }
+                    let kind = if e.is_dir { NodeKind::Dir { children: vec![] } } else { NodeKind::File { size: e.size, archive: None } };
+                    let id = self.alloc(Node {
+                        name: e.name.clone(),
+                        parent: None,
+                        kind,
+                        mtime: e.mtime,
+                        mode: e.mode,
+                        owner: String::new(),
+                        group: String::new(),
+                        link: e.link,
+                        attr_hidden: e.hidden,
+                    });
+                    self.attach(id, dir);
+                    if e.is_dir {
+                        self.unlisted.insert(id);
+                    }
+                }
+            }
+        }
+        self.version += 1;
     }
 
     pub fn total_size(&self, id: NodeId) -> u64 {
@@ -336,6 +515,8 @@ impl MemFs {
             mode: 0o755,
             owner: "ja".into(),
             group: "ja".into(),
+            link: false,
+            attr_hidden: false,
         });
         self.attach(id, parent);
         Ok(id)
@@ -358,6 +539,8 @@ impl MemFs {
             mode: 0o644,
             owner: "ja".into(),
             group: "ja".into(),
+            link: false,
+            attr_hidden: false,
         });
         self.attach(id, parent);
         Ok(id)

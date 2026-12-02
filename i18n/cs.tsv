@@ -298,3 +298,40 @@ tour.next	Další
 tour.done	Hotovo
 place.home	Domů
 ui.marked_short	✓ {n} · {size}
+run.copy	Kopíruji
+run.move	Přesouvám
+run.trash	Dávám do koše
+run.undo	Vracím
+run.other	Pracuji
+ui.progress	{verb} {done}/{total} · {bytes} z {all}
+ui.left	 · zbývá {t}
+time.secs	{n} s
+time.mins	{n} min
+ui.pause	Pauza
+ui.resume	Pokračovat
+ui.cancel_job	Zrušit
+ui.paused	pozastaveno
+ui.details	Podrobnosti
+ui.errors_title	Co se nepodařilo
+notice.cancelled	zrušeno
+err.permission	Na tohle nemáš oprávnění.
+err.space	Na disku {disk} není dost místa. Chybí {missing}.
+err.space_short	Na disku není dost místa.
+err.in_use	Soubor právě používá jiná aplikace.
+err.gone	Soubor mezitím někdo přesunul nebo smazal.
+err.readonly	Na tenhle disk se nedá zapisovat.
+err.network	Sdílená složka neodpovídá. Zkontroluj připojení.
+err.too_long	Název je pro tenhle disk moc dlouhý.
+err.other	Něco se nepovedlo.
+err.mac_access	Do téhle složky nemá Commander přístup. Povol ho v Nastavení systému › Soukromí a zabezpečení › Úplný přístup k disku.
+hint.sandbox	Zkušební režim: zapisovat jde jen do složky CommanderTest.
+ui.sandbox	Zkušební režim — zapisuje se jen do složky CommanderTest.
+notice.conflicts.one	{n} stejný název
+notice.conflicts.few	{n} stejné názvy
+notice.conflicts.many	{n} stejných názvů
+notice.names_changed.one	{n} název upraven
+notice.names_changed.few	{n} názvy upraveny
+notice.names_changed.many	{n} názvů upraveno
+notice.failed.one	{n} soubor se nepodařil
+notice.failed.few	{n} soubory se nepodařily
+notice.failed.many	{n} souborů se nepodařilo

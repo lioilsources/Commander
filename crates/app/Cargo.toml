@@ -18,3 +18,4 @@ serde_json.workspace = true
 rusqlite = { version = "0.43", features = ["bundled"] }
 directories = "6"
 png = "0.18"
+commander-platform.workspace = true
