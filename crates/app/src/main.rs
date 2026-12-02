@@ -1,24 +1,43 @@
-//! Commander native app. F1: everything runs on practice files in memory (plan 14, F1).
+//! Commander native app.
 //!
-//!   commander                         the app
+//!   commander                         real disk; writes only inside ~/CommanderTest (plan 13)
+//!   commander --no-sandbox            real disk, full access
+//!   commander --sandbox <dir>         real disk, writes only inside <dir>
+//!   commander --practice              practice files in memory (F1)
 //!   commander --lang en               language override
 //!   commander --data <dir>            keep the database somewhere else
 //!   commander --shot <scene> <png>    render one fixed scene and exit (cargo xtask shots)
 
 mod store;
 
+use commander_core::grammar::Intent;
+use commander_core::job::Action;
+use commander_core::model::{Model, PanelId};
 use commander_core::text::Lang;
+use commander_platform::disk::{drives, home_dir, list_dir, list_err_msg, list_tree};
+use commander_platform::exec::{ExecEvent, Executor};
+use commander_platform::trash::SystemTrash;
+use commander_platform::watch::Watch;
 use commander_ui::{CommanderUi, Prefs, scenes};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+/// The real disk side: the worker, folder watching and drives (plan 12.2 executor).
+struct Disk {
+    exec: Executor,
+    watch: Watch,
+    last_drives: Instant,
+}
 
 struct App {
     ui: CommanderUi,
     store: Option<store::Store>,
     last_save: Instant,
     shot: Option<Shot>,
+    disk: Option<Disk>,
 }
 
 struct Shot {
@@ -38,17 +57,85 @@ impl App {
             self.last_save = Instant::now();
         }
     }
+
+    /// Runs what the model asked for and feeds back what happened, before the frame is drawn.
+    fn host(&mut self) {
+        let Some(disk) = &mut self.disk else { return };
+        for _ in 0..8 {
+            let acts = self.ui.model.take_actions();
+            if acts.is_empty() {
+                break;
+            }
+            for a in acts {
+                match a {
+                    Action::List { path, recursive: false } => {
+                        let r = list_dir(&path).map_err(|e| list_err_msg(&e));
+                        self.ui.model.apply(Intent::Listed { path, entries: r });
+                    }
+                    Action::List { path, recursive: true } => {
+                        for (p, r) in list_tree(&path, commander_core::model::FLAT_CAP) {
+                            self.ui.model.apply(Intent::Listed { path: p, entries: r.map_err(|e| list_err_msg(&e)) });
+                        }
+                    }
+                    Action::Run(job) => disk.exec.submit(job),
+                    Action::Pause => disk.exec.pause(),
+                    Action::Resume => disk.exec.resume(),
+                    Action::Cancel => disk.exec.cancel(),
+                }
+            }
+        }
+        while let Ok(ev) = disk.exec.events.try_recv() {
+            match ev {
+                ExecEvent::Progress(st) => self.ui.model.apply(Intent::JobProgress(st)),
+                ExecEvent::Done(o) => {
+                    self.ui.apply(Intent::JobDone(o));
+                }
+            }
+        }
+        for p in disk.watch.changed() {
+            self.ui.model.apply(Intent::Refresh { path: p });
+        }
+        if disk.last_drives.elapsed() > Duration::from_secs(3) {
+            disk.last_drives = Instant::now();
+            self.ui.model.apply(Intent::SetDisks(drives()));
+        }
+        // Watch the folders on screen (plan 10.2; a flat view refreshes on demand).
+        let mut dirs = BTreeSet::new();
+        for p in [PanelId::Left, PanelId::Right] {
+            if let Some(pl) = self.ui.model.folder(p)
+                && !pl.flat
+                && let Some(path) = self.ui.model.fs.path_of(pl.dir)
+            {
+                dirs.insert(path);
+            }
+        }
+        disk.watch.set(dirs);
+    }
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.ui.show(ui);
         let ctx = ui.ctx().clone();
+        if self.disk.is_none() && self.ui.model.fs.is_local() {
+            let c = ctx.clone();
+            let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || c.request_repaint());
+            self.disk = Some(Disk {
+                exec: Executor::spawn(Arc::new(SystemTrash), wake.clone()),
+                watch: Watch::new(wake),
+                last_drives: Instant::now(),
+            });
+        }
+        self.host();
+        self.ui.show(ui);
+        self.host();
+        if self.ui.model.running.is_some() || !self.ui.model.jobs.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
         if let Some(shot) = &mut self.shot {
             shot.frames += 1;
             if shot.done.load(Ordering::SeqCst) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            } else if shot.frames >= 4 && !shot.requested {
+            } else if shot.frames >= 12 && !shot.requested {
                 shot.requested = true;
                 let out = shot.out.clone();
                 let done = shot.done.clone();
@@ -100,15 +187,49 @@ fn system_lang() -> Lang {
     Lang::En
 }
 
+/// Wall clock for the real disk: dates "today" and new folder names follow the computer.
+fn real_clock() -> commander_core::format::Clock {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    commander_core::format::Clock { now, offset: local_offset() }
+}
+
+fn local_offset() -> i64 {
+    #[cfg(unix)]
+    {
+        if let Ok(o) = std::process::Command::new("date").arg("+%z").output() {
+            let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if s.len() == 5 {
+                let sign = if s.starts_with('-') { -1 } else { 1 };
+                let h: i64 = s[1..3].parse().unwrap_or(0);
+                let m: i64 = s[3..5].parse().unwrap_or(0);
+                return sign * (h * 3600 + m * 60);
+            }
+        }
+    }
+    0
+}
+
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
     let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let flag = |name: &str| args.iter().any(|a| a == name);
     let lang = arg("--lang").map(|l| Lang::from_code(&l)).unwrap_or_else(system_lang);
     let mut size = [1400.0, 860.0];
 
     let app = if let Some(scene) = arg("--shot") {
         let out = args.iter().position(|a| a == "--shot").and_then(|i| args.get(i + 2)).cloned().unwrap_or_else(|| format!("{scene}.png"));
-        let Some(ui) = scenes::build(&scene, arg("--lang").map(|l| Lang::from_code(&l)).unwrap_or(Lang::Cs)) else {
+        let shot_lang = arg("--lang").map(|l| Lang::from_code(&l)).unwrap_or(Lang::Cs);
+        // "local": the real disk under --sandbox <dir> (its parent plays home).
+        let local_scene = (scene == "local").then(|| arg("--sandbox").map(PathBuf::from)).flatten().map(|sb| {
+            let home = sb.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| sb.clone());
+            let mut ui = CommanderUi::new(
+                Model::new_local(&home, &[], Some(&sb), real_clock(), shot_lang),
+                Prefs { tour_done: true, ..Default::default() },
+            );
+            ui.frozen = false;
+            ui
+        });
+        let Some(ui) = local_scene.or_else(|| scenes::build(&scene, shot_lang)) else {
             eprintln!("unknown scene {scene}; known: {}", scenes::NAMES.join(", "));
             std::process::exit(2);
         };
@@ -118,21 +239,44 @@ fn main() -> eframe::Result {
             store: None,
             last_save: Instant::now(),
             shot: Some(Shot { out: out.into(), frames: 0, done: Arc::new(AtomicBool::new(false)), requested: false }),
+            disk: None,
         }
     } else {
         let data = arg("--data")
             .map(PathBuf::from)
             .or_else(|| directories::ProjectDirs::from("com", "ol1n", "Commander").map(|d| d.config_dir().to_path_buf()));
-        let store = data.and_then(|d| store::Store::open(&d.join("commander.sqlite")).ok());
-        let fresh = commander_core::practice_model(lang);
+        let practice = flag("--practice");
+        let file = if practice { "practice.sqlite" } else { "commander.sqlite" };
+        let store = data.and_then(|d| store::Store::open(&d.join(file)).ok());
+        let (fresh, local) = if practice {
+            (commander_core::practice_model(lang), false)
+        } else {
+            let Some(home) = home_dir() else {
+                eprintln!("commander: no home folder");
+                std::process::exit(1);
+            };
+            // Until F2 dogfood the app writes only inside ~/CommanderTest (plan 13).
+            let sandbox = if flag("--no-sandbox") {
+                None
+            } else {
+                Some(arg("--sandbox").map(PathBuf::from).unwrap_or_else(|| home.join("CommanderTest")))
+            };
+            if let Some(sb) = &sandbox {
+                let _ = std::fs::create_dir_all(sb);
+            }
+            (Model::new_local(&home, &drives(), sandbox.as_deref(), real_clock(), lang), true)
+        };
         let (mut model, prefs) = match &store {
             Some(s) => s.load(fresh),
             None => (fresh, Prefs::default()),
         };
+        if local {
+            model.clock = real_clock();
+        }
         if arg("--lang").is_some() {
             model.lang = lang;
         }
-        App { ui: CommanderUi::new(model, prefs), store, last_save: Instant::now(), shot: None }
+        App { ui: CommanderUi::new(model, prefs), store, last_save: Instant::now(), shot: None, disk: None }
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([1180.0, 680.0]).with_title("Commander"),

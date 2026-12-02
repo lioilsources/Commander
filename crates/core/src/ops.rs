@@ -40,6 +40,13 @@ impl Model {
 
     pub fn apply(&mut self, intent: Intent) {
         self.generation += 1;
+        self.apply_inner(intent);
+        if self.fs.is_local() {
+            self.ensure_listed();
+        }
+    }
+
+    fn apply_inner(&mut self, intent: Intent) {
         match intent {
             Intent::Open { items } => {
                 // F1: the viewers arrive in F5 (plan 14, F1 item 8).
@@ -79,6 +86,8 @@ impl Model {
                 let text = self.fs.node(node).name.clone();
                 self.editing = Some(Editing::Name { panel, node, text, journal: None, error: None });
             }
+            // Archives on a real disk arrive in F4.
+            Intent::Pack { .. } | Intent::Unpack { .. } if self.fs.is_local() => self.notice = Some(Msg::new("hint.later")),
             Intent::Pack { panel, items, settings } => self.pack(panel, items, settings),
             Intent::Unpack { panel, archives, settings } => self.unpack(panel, archives, settings),
             Intent::Trash { panel, items } => {
@@ -102,6 +111,7 @@ impl Model {
                     self.removed_places.push(node);
                 }
             }
+            Intent::Perms { .. } if self.fs.is_local() => self.notice = Some(Msg::new("hint.later")),
             Intent::Perms { items, settings } => self.perms(items, settings),
             Intent::Owner { .. } | Intent::Sync { .. } => self.notice = Some(Msg::new("hint.later")),
             Intent::Transfer { mv, settings, src, items, dst, from_basket } => self.transfer(mv, settings, src, items, dst, from_basket),
@@ -260,6 +270,29 @@ impl Model {
             Intent::SetSettings(s) => self.settings = *s,
             Intent::ClearOneShot => self.settings.clear_one_shot(),
             Intent::Notice(m) => self.notice = Some(m),
+            Intent::Listed { path, entries } => self.on_listed(path, entries),
+            Intent::Refresh { path } => self.on_refresh(path),
+            Intent::JobProgress(st) => {
+                if self.jobs.contains_key(&st.id) {
+                    self.running = Some(st);
+                }
+            }
+            Intent::JobDone(o) => self.on_job_done(o),
+            Intent::PauseJob => {
+                self.actions.push(crate::job::Action::Pause);
+                if let Some(r) = &mut self.running {
+                    r.paused = true;
+                }
+            }
+            Intent::ResumeJob => {
+                self.actions.push(crate::job::Action::Resume);
+                if let Some(r) = &mut self.running {
+                    r.paused = false;
+                }
+            }
+            Intent::CancelJob => self.actions.push(crate::job::Action::Cancel),
+            Intent::ShowErrors => self.sheet = Some(Sheet::Errors),
+            Intent::SetDisks(d) => self.set_disks(d),
         }
     }
 
@@ -504,6 +537,11 @@ impl Model {
                     return;
                 }
                 let old = self.fs.node(node).name.clone();
+                if old != name && self.fs.is_local() {
+                    self.local_rename(node, &name);
+                    self.editing = None;
+                    return;
+                }
                 if old != name {
                     let _ = self.fs.rename(node, &name);
                     if journal.is_none() {
@@ -549,7 +587,7 @@ impl Model {
     }
 
     // ------------------------------------------------------------ journal
-    fn push_journal(&mut self, label: Msg, steps: Vec<Undo>) {
+    pub(crate) fn push_journal(&mut self, label: Msg, steps: Vec<Undo>) {
         if steps.is_empty() {
             self.notice = Some(label);
             return;
@@ -566,6 +604,9 @@ impl Model {
             self.notice = Some(Msg::new("notice.cant_undo"));
             return;
         };
+        if self.journal[i].steps.iter().any(|s| matches!(s, Undo::Disk(_))) {
+            return self.local_undo(i);
+        }
         let steps = self.journal[i].steps.clone();
         let _ = run_undo(&mut self.fs, &steps);
         self.journal[i].undone = true;
@@ -575,6 +616,9 @@ impl Model {
 
     // ------------------------------------------------------------ operations
     fn trash_now(&mut self, items: Vec<NodeId>) {
+        if self.fs.is_local() {
+            return self.local_trash(items);
+        }
         let files = items.iter().all(|n| !self.fs.node(*n).is_dir());
         let count = items.len() as u64;
         let mut steps = vec![];
@@ -588,6 +632,9 @@ impl Model {
     }
 
     fn new_folder(&mut self, panel: PanelId, dir: NodeId, name: FolderName) {
+        if self.fs.is_local() {
+            return self.local_new_folder(panel, dir, name);
+        }
         let (base, ask) = match &name {
             FolderName::Ask => (self.tr(&Msg::new("newfolder.default_name")), true),
             FolderName::Today => (self.clock.iso_date(), false),
@@ -644,6 +691,9 @@ impl Model {
     }
 
     fn transfer(&mut self, mv: bool, s: TransferSettings, src: PanelId, items: Vec<NodeId>, dst: NodeId, from_basket: Option<BasketId>) {
+        if self.fs.is_local() {
+            return self.local_transfer(mv, s, items, dst, from_basket);
+        }
         let mut steps = vec![];
         let mut st = Stats::default();
         let mut missing = 0;

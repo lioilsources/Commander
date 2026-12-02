@@ -264,6 +264,23 @@ pub enum Intent {
     /// After a drop: one-shot options go back to safe (plan 6.2).
     ClearOneShot,
     Notice(Msg),
+    // ---------------- from the host (real disk, F2)
+    Listed {
+        path: std::path::PathBuf,
+        entries: Result<Vec<crate::fs::EntryInfo>, Msg>,
+    },
+    /// A watched folder changed (plan 10.2).
+    Refresh {
+        path: std::path::PathBuf,
+    },
+    JobProgress(crate::job::JobStatus),
+    JobDone(crate::job::JobOutcome),
+    PauseJob,
+    ResumeJob,
+    CancelJob,
+    ShowErrors,
+    /// Drives come and go by themselves (plan 4.3, 10.2).
+    SetDisks(Vec<(String, std::path::PathBuf)>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -277,6 +294,14 @@ fn hint(key: &str) -> Resolution {
 }
 
 pub fn resolve(src: &DragSource, dst: &DropTarget, m: &Model) -> Resolution {
+    match resolve_inner(src, dst, m) {
+        // In the test mode the usual reason for "cannot write here" is the sandbox (plan 13).
+        Resolution::Hint(h) if h.key == "hint.readonly" && m.fs.sandbox.is_some() => hint("hint.sandbox"),
+        r => r,
+    }
+}
+
+fn resolve_inner(src: &DragSource, dst: &DropTarget, m: &Model) -> Resolution {
     match src {
         DragSource::Verb(v) => resolve_verb(v, dst, m),
         DragSource::Tool(t) => resolve_tool(t, dst, m),

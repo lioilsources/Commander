@@ -1,16 +1,24 @@
-//! commander-platform: everything system specific (plan 12.6). Filled from F2 (trash, folders)
-//! and F5 (attached windows, always on top, global cursor). F1 runs on practice files only and
-//! needs nothing from the system yet.
+//! commander-platform: everything that touches the system (plan 12.6). F2: folder listings,
+//! home and drives, the trash with a receipt for Undo, folder watching and the job worker.
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod disk;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod exec;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod trash;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod watch;
 
 use std::path::Path;
 
-/// Per-system services; one implementation per OS lands with the phase that needs it.
+/// Per-system services that later phases fill (F5: attached windows, always on top, cursor).
 pub trait Platform {
     fn global_cursor_pos(&self) -> Option<(f32, f32)>;
     fn open_with_default_app(&self, path: &Path) -> Result<(), String>;
 }
 
-/// The F1 implementation: no system access at all.
+/// Nothing from the system yet.
 pub struct NoPlatform;
 
 impl Platform for NoPlatform {
@@ -18,6 +26,6 @@ impl Platform for NoPlatform {
         None
     }
     fn open_with_default_app(&self, _path: &Path) -> Result<(), String> {
-        Err("not in F1".into())
+        Err("F5".into())
     }
 }

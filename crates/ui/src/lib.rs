@@ -378,7 +378,7 @@ impl CommanderUi {
 
     /// What a drag would do here: the gate for later phases first, then the grammar.
     pub(crate) fn resolution(&self, src: &DragSource, dst: &DropTarget) -> Resolution {
-        if let Some(m) = phase_gate(src) {
+        if let Some(m) = phase_gate(src, self.model.fs.is_local()) {
             return Resolution::Hint(m);
         }
         resolve(src, dst, &self.model)
