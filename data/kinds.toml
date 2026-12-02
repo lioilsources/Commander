@@ -1,0 +1,6 @@
+# File kinds by extension (case-insensitive). Plan 6.5.
+images = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff", "svg", "avif", "cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2"]
+videos = ["mp4", "mov", "mkv", "avi", "webm", "m4v", "wmv", "flv", "mpg", "mpeg", "3gp", "ts"]
+music = ["mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aiff"]
+documents = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "txt", "rtf", "md", "csv", "epub"]
+archives = ["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz"]
