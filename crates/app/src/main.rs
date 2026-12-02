@@ -13,7 +13,10 @@ mod store;
 use commander_core::grammar::Intent;
 use commander_core::job::Action;
 use commander_core::model::{Model, PanelId};
-use commander_core::text::Lang;
+use commander_core::settings::SyncSettings;
+use commander_core::sync::SyncPlan;
+use commander_core::text::{Lang, Msg};
+use commander_platform::attrs::{accounts, sync_entries};
 use commander_platform::disk::{drives, home_dir, list_dir, list_err_msg, list_tree};
 use commander_platform::exec::{ExecEvent, Executor};
 use commander_platform::trash::SystemTrash;
@@ -30,6 +33,15 @@ struct Disk {
     exec: Executor,
     watch: Watch,
     last_drives: Instant,
+    /// Srovnat previews computed on their own threads (two tree walks; plan 6.15).
+    plans: Vec<std::sync::mpsc::Receiver<Result<SyncPlan, Msg>>>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+fn plan_sync(src: &std::path::Path, dst: &std::path::Path, items: &[String], settings: &SyncSettings) -> Result<SyncPlan, Msg> {
+    let a = sync_entries(src).map_err(|e| list_err_msg(&e))?;
+    let b = sync_entries(dst).map_err(|e| list_err_msg(&e))?;
+    Ok(commander_core::sync::plan(&a, &b, items, settings))
 }
 
 struct App {
@@ -77,12 +89,33 @@ impl App {
                             self.ui.model.apply(Intent::Listed { path: p, entries: r.map_err(|e| list_err_msg(&e)) });
                         }
                     }
+                    Action::PlanSync { src, dst, items, settings } => {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let wake = disk.wake.clone();
+                        std::thread::spawn(move || {
+                            let _ = tx.send(plan_sync(&src, &dst, &items, &settings));
+                            wake();
+                        });
+                        disk.plans.push(rx);
+                    }
                     Action::Run(job) => disk.exec.submit(job),
                     Action::Pause => disk.exec.pause(),
                     Action::Resume => disk.exec.resume(),
                     Action::Cancel => disk.exec.cancel(),
                 }
             }
+        }
+        let mut planned = vec![];
+        disk.plans.retain(|rx| match rx.try_recv() {
+            Ok(r) => {
+                planned.push(r);
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            Err(_) => false,
+        });
+        for r in planned {
+            self.ui.model.apply(Intent::SyncPlanned(r));
         }
         while let Ok(ev) = disk.exec.events.try_recv() {
             match ev {
@@ -121,14 +154,17 @@ impl eframe::App for App {
             let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || c.request_repaint());
             self.disk = Some(Disk {
                 exec: Executor::spawn(Arc::new(SystemTrash), wake.clone()),
-                watch: Watch::new(wake),
+                watch: Watch::new(wake.clone()),
                 last_drives: Instant::now(),
+                plans: vec![],
+                wake,
             });
+            self.ui.model.apply(Intent::SetAccounts(accounts()));
         }
         self.host();
         self.ui.show(ui);
         self.host();
-        if self.ui.model.running.is_some() || !self.ui.model.jobs.is_empty() {
+        if self.ui.model.running.is_some() || !self.ui.model.jobs.is_empty() || self.ui.model.pending_sync.is_some() {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
         if let Some(shot) = &mut self.shot {

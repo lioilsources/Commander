@@ -290,8 +290,10 @@ fn rows(ui: &CommanderUi, a: ActionId) -> Vec<Row> {
         }
         ActionId::Owner => {
             let o = &st.owner;
-            let users = [None, Some("ja"), Some("rodina")];
-            let groups = [None, Some("ja"), Some("rodina"), Some("staff")];
+            // Filled from the system on a real disk; "beze změny" first (plan 6.16).
+            let acc = &ui.model.accounts;
+            let users: Vec<Option<&str>> = std::iter::once(None).chain(acc.users.iter().map(|u| Some(u.as_str()))).collect();
+            let groups: Vec<Option<&str>> = std::iter::once(None).chain(acc.groups.iter().map(|g| Some(g.as_str()))).collect();
             let cycle = |cur: &Option<String>, list: &[Option<&str>]| {
                 let i = list.iter().position(|x| x.map(|s| s.to_string()) == *cur).unwrap_or(0);
                 list[(i + 1) % list.len()].map(|s| s.to_string())

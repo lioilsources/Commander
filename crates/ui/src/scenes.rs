@@ -9,8 +9,21 @@ use commander_core::model::{Model, PanelId};
 use commander_core::text::{Lang, Msg};
 use commander_core::{practice_model, sample};
 
-pub const NAMES: [&str; 12] =
-    ["okno", "oznacovani", "naplocho", "filtr", "kopie", "do-slozky", "predvolby", "odlozit", "kosik", "nelze", "nastaveni", "oblibene"];
+pub const NAMES: [&str; 13] = [
+    "okno",
+    "oznacovani",
+    "naplocho",
+    "filtr",
+    "kopie",
+    "do-slozky",
+    "predvolby",
+    "odlozit",
+    "kosik",
+    "nelze",
+    "nastaveni",
+    "oblibene",
+    "srovnat",
+];
 
 /// Where the fake pointer is in a scene.
 #[derive(Clone, Debug)]
@@ -125,6 +138,11 @@ pub fn build(name: &str, lang: Lang) -> Option<CommanderUi> {
             ui.model.apply(Intent::OpenFavPath { side: R });
             ui.model.apply(Intent::SetEditText { text: "~/Dokumenty/Smlouvy".into() });
             ui.edit_buf = "~/Dokumenty/Smlouvy".into();
+        }
+        "srovnat" => {
+            // Srovnat preview (plan 6.15): Stažené into the share's 2026 folder, as a mirror.
+            let mirror = commander_core::settings::SyncSettings { delete_extra: true, ..Default::default() };
+            ui.model.apply(Intent::Sync { src_dir: s.downloads, items: vec![], dst: s.share_2026, settings: mirror });
         }
         _ => return None,
     }

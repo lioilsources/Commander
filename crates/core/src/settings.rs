@@ -329,6 +329,15 @@ impl PermSpec {
             PermSpec::Exact { file_mode, dir_mode } => Some((file_mode, dir_mode)),
         }
     }
+
+    /// The new permission bits for an item with `old` bits ("Spustitelný" adds x where r is).
+    pub fn apply(self, old: u32, is_dir: bool) -> u32 {
+        match self.modes() {
+            Some((f, d)) => (old & !0o777) | if is_dir { d } else { f },
+            None if is_dir => old,
+            None => old | ((old & 0o444) >> 2),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]

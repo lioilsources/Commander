@@ -117,6 +117,10 @@ impl Model {
         self.actions.push(Action::Run(Job { id, kind, label, refresh }));
     }
 
+    pub(crate) fn submit_disk_job(&mut self, kind: JobKind, label: Msg, refresh: Vec<PathBuf>) {
+        self.submit(kind, label, refresh, None, None);
+    }
+
     fn parents(&self, items: &[NodeId]) -> Vec<PathBuf> {
         items.iter().filter_map(|n| self.fs.node(*n).parent).filter_map(|p| self.fs.path_of(p)).collect()
     }

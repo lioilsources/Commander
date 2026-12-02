@@ -133,6 +133,11 @@ pub enum Undo {
         node: NodeId,
         mode: u32,
     },
+    OwnerBack {
+        node: NodeId,
+        owner: String,
+        group: String,
+    },
     /// A step on a real disk; undone by a job on the worker (F2).
     Disk(crate::job::DiskUndo),
 }
@@ -160,6 +165,34 @@ pub enum Sheet {
     Later,
     /// "Podrobnosti" of the last operation's failed items (plan 9.5).
     Errors,
+    /// Srovnat preview (plan 6.15): never runs without it. `second` is the extra confirmation
+    /// for deleting more than 20 items or more than a tenth of the target.
+    SyncPreview { src_dir: NodeId, dst: NodeId, settings: crate::settings::SyncSettings, plan: crate::sync::SyncPlan, second: bool },
+}
+
+/// Users and groups for the Vlastník form (plan 6.16), filled by the host on a real disk.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Accounts {
+    pub users: Vec<String>,
+    pub groups: Vec<String>,
+    /// Groups the user belongs to: changing to them needs no administrator.
+    pub my_groups: Vec<String>,
+}
+
+impl Default for Accounts {
+    /// The practice computer.
+    fn default() -> Self {
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect();
+        Accounts { users: v(&["ja", "rodina"]), groups: v(&["ja", "rodina", "staff"]), my_groups: v(&["ja", "rodina", "staff"]) }
+    }
+}
+
+/// The Srovnat request while the host computes its preview.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SyncAsk {
+    pub src_dir: NodeId,
+    pub dst: NodeId,
+    pub settings: crate::settings::SyncSettings,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -212,6 +245,10 @@ pub struct Model {
     pub(crate) requested: BTreeSet<NodeId>,
     #[serde(skip)]
     pub(crate) tree_listed: BTreeSet<NodeId>,
+    #[serde(skip)]
+    pub accounts: Accounts,
+    #[serde(skip)]
+    pub pending_sync: Option<SyncAsk>,
 }
 
 /// What the model remembers about a job until it is done.
@@ -290,6 +327,8 @@ impl Model {
             pending_edit: None,
             requested: BTreeSet::new(),
             tree_listed: BTreeSet::new(),
+            accounts: Accounts::default(),
+            pending_sync: None,
         };
         for p in [PanelId::Left, PanelId::Right] {
             let t = m.folder_tab(home, home);
@@ -654,6 +693,14 @@ pub fn run_undo(fs: &mut MemFs, steps: &[Undo]) -> Result<(), UndoBroken> {
                     return Err(UndoBroken);
                 }
                 fs.node_mut(*node).mode = *mode;
+            }
+            Undo::OwnerBack { node, owner, group } => {
+                if !fs.alive(*node) {
+                    return Err(UndoBroken);
+                }
+                let n = fs.node_mut(*node);
+                n.owner = owner.clone();
+                n.group = group.clone();
             }
             Undo::Disk(_) => {}
         }

@@ -111,9 +111,12 @@ impl Model {
                     self.removed_places.push(node);
                 }
             }
-            Intent::Perms { .. } if self.fs.is_local() => self.notice = Some(Msg::new("hint.later")),
+            Intent::Perms { items, settings } if self.fs.is_local() => self.local_perms(items, settings),
             Intent::Perms { items, settings } => self.perms(items, settings),
-            Intent::Owner { .. } | Intent::Sync { .. } => self.notice = Some(Msg::new("hint.later")),
+            Intent::Owner { items, settings } => self.owner(items, settings),
+            Intent::Sync { src_dir, items, dst, settings } => self.sync_ask(src_dir, items, dst, settings),
+            Intent::SyncPlanned(r) => self.sync_planned(r),
+            Intent::SetAccounts(a) => self.accounts = a,
             Intent::Transfer { mv, settings, src, items, dst, from_basket } => self.transfer(mv, settings, src, items, dst, from_basket),
             Intent::PlaceTo { panel, place } => self.place_to(panel, place),
             Intent::PlaceNewTab { panel, place } => {
@@ -261,11 +264,17 @@ impl Model {
                 self.shelf.show_history = false;
             }
             Intent::HideShelf => self.shelf.visible = false,
-            Intent::ConfirmSheet => {
-                if let Some(Sheet::TrashConfirm { items, .. }) = self.sheet.take() {
-                    self.trash_now(items);
+            Intent::ConfirmSheet => match self.sheet.take() {
+                Some(Sheet::TrashConfirm { items, .. }) => self.trash_now(items),
+                Some(Sheet::SyncPreview { src_dir, dst, settings, plan, second }) => {
+                    if !second && plan.delete_items > 0 && plan.needs_second_confirm() {
+                        self.sheet = Some(Sheet::SyncPreview { src_dir, dst, settings, plan, second: true });
+                    } else {
+                        self.sync_run(src_dir, dst, plan);
+                    }
                 }
-            }
+                other => self.sheet = other,
+            },
             Intent::CancelSheet => self.sheet = None,
             Intent::SetSettings(s) => self.settings = *s,
             Intent::ClearOneShot => self.settings.clear_one_shot(),
@@ -666,22 +675,7 @@ impl Model {
         for n in todo {
             let node = self.fs.node(n);
             let old = node.mode;
-            let new = match s.spec.modes() {
-                Some((f, d)) => {
-                    if node.is_dir() {
-                        d
-                    } else {
-                        f
-                    }
-                }
-                None => {
-                    if node.is_dir() {
-                        old
-                    } else {
-                        old | ((old & 0o444) >> 2)
-                    }
-                }
-            };
+            let new = s.spec.apply(old, node.is_dir());
             if new != old {
                 steps.push(Undo::ModeBack { node: n, mode: old });
                 self.fs.node_mut(n).mode = new;

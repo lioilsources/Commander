@@ -621,8 +621,7 @@ pub(crate) fn chip_summary(s: &CommanderUi, a: ActionId) -> Option<(String, bool
 
 fn action_chip(s: &mut CommanderUi, p: &Painter, r: Rect, a: ActionId) {
     s.frame.chip_rects.insert(a, r);
-    let gated = matches!(a, ActionId::Sync | ActionId::Perms | ActionId::Owner)
-        || (s.model.fs.is_local() && matches!(a, ActionId::Pack | ActionId::Unpack));
+    let gated = s.model.fs.is_local() && matches!(a, ActionId::Pack | ActionId::Unpack);
     let grabbed = matches!(s.dragging(), Some(ref src) if Some(src.clone()) == a.source(&s.model.settings));
     let summary = chip_summary(s, a);
     let danger = summary.as_ref().is_some_and(|x| x.1);
@@ -926,6 +925,7 @@ pub(crate) fn sheets(s: &mut CommanderUi, ctx: &egui::Context, main: Rect) {
             button(&p, ok, &s.t("ui.ok"), BLUE, WHITE);
             s.click(ok, Click::I(Intent::CancelSheet));
         }
+        Sheet::SyncPreview { settings, plan, second, .. } => sync_sheet(s, ctx, main, &settings, &plan, second),
         Sheet::Later => {
             let (p, r) = modal(s, ctx, main, vec2(520.0, 170.0));
             let g = p.layout(s.t("ui.later_share"), font(18.0), BLACK, r.width() - 48.0);
@@ -935,6 +935,71 @@ pub(crate) fn sheets(s: &mut CommanderUi, ctx: &egui::Context, main: Rect) {
             s.click(ok, Click::I(Intent::CancelSheet));
         }
     }
+}
+
+/// Srovnat preview (plan 6.15): the settings line, the numbers, Spustit and Zrušit. Deleting
+/// is red; a big delete asks a second time.
+fn sync_sheet(
+    s: &mut CommanderUi,
+    ctx: &egui::Context,
+    main: Rect,
+    settings: &commander_core::settings::SyncSettings,
+    plan: &commander_core::sync::SyncPlan,
+    second: bool,
+) {
+    use commander_core::settings::ActionSettings;
+    let lang = s.model.lang;
+    let mut lines: Vec<(String, bool)> = vec![];
+    if second {
+        let m = Msg::new("ui.sync_second").m("items", Msg::new("count.items").n(plan.delete_items)).a("total", plan.dst_items.to_string());
+        lines.push((s.r(&m), true));
+    } else {
+        let deletes = if settings.delete_extra { "sync.deletes_extra" } else { "sync.nothing_deleted" };
+        let head = Msg::new("ui.sync_settings").m("preset", Msg::new(settings.preset_key())).m("deletes", Msg::new(deletes));
+        lines.push((s.r(&head), false));
+        if plan.new_files > 0 || plan.new_dirs > 0 {
+            let m = if plan.new_dirs > 0 {
+                Msg::new("ui.sync_new")
+                    .m("files", Msg::new("count.files").n(plan.new_files))
+                    .m("dirs", Msg::new("count.dirs").n(plan.new_dirs))
+            } else {
+                Msg::new("ui.sync_new_files").m("files", Msg::new("count.files").n(plan.new_files))
+            };
+            lines.push((s.r(&m.a("size", format::size(lang, plan.new_bytes))), false));
+        }
+        if plan.update_files > 0 {
+            let m = Msg::new("ui.sync_update")
+                .m("files", Msg::new("count.files").n(plan.update_files))
+                .a("size", format::size(lang, plan.update_bytes));
+            lines.push((s.r(&m), false));
+        }
+        if plan.newer_kept > 0 {
+            lines.push((s.r(&Msg::new("ui.sync_newer").m("files", Msg::new("count.files").n(plan.newer_kept))), false));
+        }
+        if plan.delete_items > 0 {
+            lines.push((s.r(&Msg::new("ui.sync_delete").m("items", Msg::new("count.items").n(plan.delete_items))), true));
+        }
+        if !plan.clashes.is_empty() {
+            lines.push((s.r(&Msg::new("ui.sync_clash").m("items", Msg::new("count.items").n(plan.clashes.len() as u64))), false));
+        }
+    }
+    let h = 110.0 + lines.len() as f32 * 30.0;
+    let (p, r) = modal(s, ctx, main, vec2(600.0, h));
+    let mut y = r.top() + 24.0;
+    for (i, (t, red)) in lines.iter().enumerate() {
+        let f = if i == 0 && !second { bold(TEXT) } else { font(17.0) };
+        let g = p.layout(t.clone(), f, if *red { RED } else { BLACK }, r.width() - 48.0);
+        let gh = g.size().y;
+        p.galley(pos2(r.left() + 24.0, y), g, BLACK);
+        y += gh.max(22.0) + 8.0;
+    }
+    let ok = Rect::from_min_size(pos2(r.right() - 160.0, r.bottom() - 58.0), vec2(136.0, 36.0));
+    let no = Rect::from_min_size(pos2(ok.left() - 146.0, ok.top()), vec2(136.0, 36.0));
+    let (label, bg) = if second { (s.t("ui.yes_trash"), RED) } else { (s.t("ui.run"), BLUE) };
+    button(&p, ok, &label, bg, WHITE);
+    button(&p, no, &s.t("ui.cancel"), TEAL, BLACK);
+    s.click(ok, Click::I(Intent::ConfirmSheet));
+    s.click(no, Click::I(Intent::CancelSheet));
 }
 
 fn settings_sheet(s: &mut CommanderUi, ctx: &egui::Context, main: Rect) {

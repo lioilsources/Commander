@@ -335,3 +335,27 @@ notice.names_changed.many	{n} názvů upraveno
 notice.failed.one	{n} soubor se nepodařil
 notice.failed.few	{n} soubory se nepodařily
 notice.failed.many	{n} souborů se nepodařilo
+notice.sync_computing	Počítám, co se má srovnat…
+notice.sync_same	Všechno je stejné.
+notice.sync_clashes.one	{n} kolize souboru se složkou
+notice.sync_clashes.few	{n} kolize souboru se složkou
+notice.sync_clashes.many	{n} kolizí souboru se složkou
+notice.synced	Srovnáno do složky {dst}
+notice.owner	Vlastník změněn: {things}
+hint.owner_admin	Na změnu vlastníka je potřeba správce počítače.
+hint.owner_unknown	Takového uživatele nebo skupinu tento počítač nezná.
+run.sync	Srovnávám
+run.perms	Měním práva
+run.owner	Měním vlastníka
+ui.sync_settings	Nastavení: {preset} · {deletes}
+sync.nothing_deleted	nic se nemaže
+sync.deletes_extra	maže, co v cíli přebývá
+ui.sync_new	Zkopíruje se {files} a {dirs} ({size}).
+ui.sync_new_files	Zkopíruje se {files} ({size}).
+ui.sync_update	Aktualizuje se {files} ({size}). Starší verze půjdou do koše.
+ui.sync_newer	V cíli novější, nechají se být: {files}.
+ui.sync_delete	Do koše půjde {items}, které ve zdroji nejsou.
+ui.sync_clash	Přeskočí se {items}: soubor proti složce.
+ui.sync_second	Opravdu? Do koše půjde {items} z {total} v cíli.
+ui.run	Spustit
+ui.yes_trash	Ano, do koše

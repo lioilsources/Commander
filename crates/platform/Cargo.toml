@@ -14,6 +14,9 @@ notify = "9"
 reflink-copy = "0.1"
 sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 
+[target.'cfg(unix)'.dependencies]
+uzers = "0.12"
+
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "freebsd"))'.dependencies]
 trash = "5"
 

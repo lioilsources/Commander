@@ -265,6 +265,9 @@ pub enum Intent {
     ClearOneShot,
     Notice(Msg),
     // ---------------- from the host (real disk, F2)
+    /// The Srovnat preview the host computed for `Model::pending_sync`.
+    SyncPlanned(Result<crate::sync::SyncPlan, Msg>),
+    SetAccounts(crate::model::Accounts),
     Listed {
         path: std::path::PathBuf,
         entries: Result<Vec<crate::fs::EntryInfo>, Msg>,
@@ -575,8 +578,8 @@ fn resolve_tool(t: &Tool, dst: &DropTarget, m: &Model) -> Resolution {
             if need_marks(&items) {
                 return hint("hint.mark_first");
             }
-            if s.recursive && items.iter().any(|n| m.fs.node(*n).parent.is_none() || *n == m.home) {
-                return hint("hint.system_root");
+            if let Some(h) = attr_guard(m, &items, s.recursive) {
+                return h;
             }
             Resolution::Do(Intent::Perms { items, settings: s.clone() })
         }
@@ -588,12 +591,31 @@ fn resolve_tool(t: &Tool, dst: &DropTarget, m: &Model) -> Resolution {
             if need_marks(&items) {
                 return hint("hint.mark_first");
             }
-            if s.recursive && items.iter().any(|n| m.fs.node(*n).parent.is_none() || *n == m.home) {
-                return hint("hint.system_root");
+            if let Some(h) = attr_guard(m, &items, s.recursive) {
+                return h;
             }
             Resolution::Do(Intent::Owner { items, settings: s.clone() })
         }
     }
+}
+
+/// Práva and Vlastník never touch system roots, nor the home folder with its contents, and on a
+/// real disk only what lies inside the sandbox (plan 6.16, 13).
+fn attr_guard(m: &Model, items: &[NodeId], recursive: bool) -> Option<Resolution> {
+    for n in items {
+        if m.fs.node(*n).parent.is_none() || (recursive && *n == m.home) {
+            return Some(hint("hint.system_root"));
+        }
+        if let Some(p) = m.fs.path_of(*n)
+            && crate::sync_ops::is_system_root(&p)
+        {
+            return Some(hint("hint.system_root"));
+        }
+        if !m.fs.in_sandbox(*n) {
+            return Some(hint("hint.readonly"));
+        }
+    }
+    None
 }
 
 fn star(m: &Model, dir: NodeId) -> Resolution {
