@@ -2,6 +2,8 @@
 //! home and drives, the trash with a receipt for Undo, folder watching and the job worker.
 
 #[cfg(not(target_arch = "wasm32"))]
+pub mod archive;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod attrs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod disk;

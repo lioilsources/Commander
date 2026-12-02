@@ -249,6 +249,9 @@ pub struct Model {
     pub accounts: Accounts,
     #[serde(skip)]
     pub pending_sync: Option<SyncAsk>,
+    /// Items a finished job created; marked when their folder is read again.
+    #[serde(skip)]
+    pub(crate) pending_marks: Vec<std::path::PathBuf>,
 }
 
 /// What the model remembers about a job until it is done.
@@ -329,6 +332,7 @@ impl Model {
             tree_listed: BTreeSet::new(),
             accounts: Accounts::default(),
             pending_sync: None,
+            pending_marks: vec![],
         };
         for p in [PanelId::Left, PanelId::Right] {
             let t = m.folder_tab(home, home);

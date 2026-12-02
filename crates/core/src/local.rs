@@ -4,7 +4,7 @@
 use crate::fs::{EntryInfo, NodeId, RootKind};
 use crate::job::{Action, DiskUndo, Job, JobKind, JobOutcome};
 use crate::model::*;
-use crate::settings::{FolderName, TransferSettings};
+use crate::settings::{FolderName, PackOutput, PackSettings, TransferSettings, UnpackInto, UnpackSettings};
 use crate::text::Msg;
 use std::path::{Path, PathBuf};
 
@@ -83,6 +83,9 @@ impl Model {
                 self.fs.replace_listing(dir, vec![]);
                 self.list_errors.insert(dir, m);
             }
+        }
+        if !self.pending_marks.is_empty() {
+            self.mark_created(&path);
         }
         if let Some((panel, p)) = self.pending_edit.clone()
             && p.parent() == Some(path.as_path())
@@ -169,6 +172,70 @@ impl Model {
         self.submit(JobKind::Rename { from, to }, label, refresh, None, None);
     }
 
+    /// Zabal on the disk (plan 6.11): the name is chosen here from the mirror, the worker checks
+    /// it again.
+    pub(crate) fn local_pack(&mut self, panel: PanelId, items: Vec<NodeId>, s: PackSettings) {
+        let out = match s.output {
+            PackOutput::Here => self.target_dir(panel),
+            PackOutput::OtherPanel => self.target_dir(panel.other()),
+        };
+        let (Some(out), Some(base)) = (out, self.target_dir(panel)) else { return };
+        let name = crate::ops::archive_name(self, panel, &items, &s);
+        let (Some(out_path), Some(base_path)) = (self.fs.path_of(out), self.fs.path_of(base)) else { return };
+        let paths: Vec<PathBuf> = items.iter().filter(|n| self.fs.alive(**n)).filter_map(|n| self.fs.path_of(*n)).collect();
+        let mut refresh = self.parents(&items);
+        refresh.push(out_path.clone());
+        let kind = JobKind::Pack {
+            items: paths,
+            base: base_path,
+            out: out_path.join(&name),
+            format: s.format,
+            compression: s.compression,
+            trash_originals: s.trash_originals,
+            offset: self.clock.offset,
+        };
+        self.submit(kind, Msg::new("notice.packed").a("name", name), refresh, None, None);
+    }
+
+    pub(crate) fn local_unpack(&mut self, panel: PanelId, archives: Vec<NodeId>, s: UnpackSettings) {
+        let out = match s.into {
+            UnpackInto::OwnFolderOtherPanel => self.target_dir(panel.other()),
+            _ => self.target_dir(panel),
+        };
+        let Some(out_path) = out.and_then(|o| self.fs.path_of(o)) else { return };
+        let paths: Vec<PathBuf> = archives.iter().filter_map(|n| self.fs.path_of(*n)).collect();
+        let label = if paths.len() == 1 {
+            Msg::new("notice.unpacked_one").a("name", self.fs.node(archives[0]).name.clone())
+        } else {
+            Msg::new("notice.unpacked").m("things", Msg::new("count.archives").n(paths.len() as u64))
+        };
+        let mut refresh = self.parents(&archives);
+        refresh.push(out_path.clone());
+        let kind = JobKind::Unpack {
+            archives: paths,
+            out_dir: out_path,
+            into: s.into,
+            policy: s.on_conflict,
+            trash_archive: s.trash_archive,
+            offset: self.clock.offset,
+        };
+        self.submit(kind, label, refresh, None, None);
+    }
+
+    /// Marks what a job created once its folder is read again (plan 6.11, 6.12).
+    fn mark_created(&mut self, dir_path: &Path) {
+        let (here, rest): (Vec<PathBuf>, Vec<PathBuf>) =
+            std::mem::take(&mut self.pending_marks).into_iter().partition(|p| p.parent() == Some(dir_path));
+        self.pending_marks = rest;
+        if here.is_empty() {
+            return;
+        }
+        let Some(dir) = self.fs.intern_path(dir_path) else { return };
+        let nodes: Vec<NodeId> =
+            here.iter().filter_map(|p| p.file_name()).filter_map(|n| self.fs.child_by_name(dir, &n.to_string_lossy())).collect();
+        self.mark_only_in(dir, &nodes);
+    }
+
     pub(crate) fn local_undo(&mut self, i: usize) {
         let steps: Vec<DiskUndo> =
             self.journal[i].steps.iter().filter_map(|s| if let Undo::Disk(d) = s { Some(d.clone()) } else { None }).collect();
@@ -190,6 +257,7 @@ impl Model {
             self.tree_listed.clear();
         }
         self.last_errors = o.errors.clone();
+        self.pending_marks.extend(o.created.iter().cloned());
         if let Some(refused) = o.refused {
             self.notice = Some(refused);
             self.pending_edit = None;

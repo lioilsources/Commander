@@ -1,7 +1,7 @@
 //! Work on a real disk (plan 9, 12.2): the model describes a job, the host runs it on a worker
 //! thread and reports progress and the outcome back as intents. Pure data, builds for wasm.
 
-use crate::settings::{OnConflict, PermSpec, SyncSettings};
+use crate::settings::{ArchiveFormat, Compression, OnConflict, PermSpec, SyncSettings, UnpackInto};
 use crate::sync::SyncPlan;
 use crate::text::Msg;
 use serde::{Deserialize, Serialize};
@@ -67,6 +67,26 @@ pub enum JobKind {
         user: Option<String>,
         group: Option<String>,
         recursive: bool,
+    },
+    /// Zabal (plan 6.11): `items` with names relative to `base`, written to `out` (a free name
+    /// is found again if it got taken meanwhile). `offset` is the computer's UTC offset for ZIP.
+    Pack {
+        items: Vec<PathBuf>,
+        base: PathBuf,
+        out: PathBuf,
+        format: ArchiveFormat,
+        compression: Compression,
+        trash_originals: bool,
+        offset: i64,
+    },
+    /// Rozbal (plan 6.12): each archive on its own into `out_dir`.
+    Unpack {
+        archives: Vec<PathBuf>,
+        out_dir: PathBuf,
+        into: UnpackInto,
+        policy: OnConflict,
+        trash_archive: bool,
+        offset: i64,
     },
     /// Undo of a journal entry: the steps run in reverse order.
     Undo {
@@ -171,6 +191,8 @@ pub struct JobOutcome {
     pub refused: Option<Msg>,
     /// Names the target system does not allow were changed (plan 9.3).
     pub renamed: u64,
+    /// New items the panel marks afterwards (a new archive, unpacked items; plan 6.11, 6.12).
+    pub created: Vec<PathBuf>,
 }
 
 /// Does an undo still make sense? Replays the steps in reverse order against the disk plus a

@@ -66,5 +66,18 @@ Rozhodnutí: `docs/decisions/F2-disk.md`.
 
 Rozhodnutí: `docs/decisions/F3-sync.md`.
 
-## F4 až F8
+## F4 — Zabal a Rozbal (2026-12-02)
+- [x] `platform::archive`: ZIP a TAR.GZ zápis; ZIP, 7Z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, `.gz`, `.bz2`, `.xz` čtení
+- [x] poznání formátu podle obsahu, RAR a vícedílné archivy s větou
+- [x] bezpečnost 6.12 se škodlivými vzorky (cesty ven, odkazy ven, bomby, zařízení, setuid, velikost písmen)
+- [x] nový archiv a rozbalené položky jsou po dokončení označené; Zpět i s volbami koše
+- [x] zrušení nenechá `.part` ani rozbalovací složku
+- [x] 50 000 souborů tam a zpět dává shodný strom (ZIP 13,6 s, TAR.GZ 18,9 s)
+- [ ] archiv 10 GB (měření)
+- [ ] heslo k šifrovaným archivům
+- [ ] dogfood
+
+Rozhodnutí: `docs/decisions/F4-archives.md`.
+
+## F5 až F8
 - [ ] nezačato

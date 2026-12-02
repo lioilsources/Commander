@@ -639,6 +639,13 @@ pub fn archive_kind(m: &Model, n: NodeId) -> ArchiveKind {
     match &node.kind {
         crate::fs::NodeKind::File { archive: Some(_), .. } => ArchiveKind::Ok,
         crate::fs::NodeKind::File { .. } if node.ext().as_deref() == Some("rar") => ArchiveKind::Rar,
+        // On a real disk the worker checks the content; the name only has to look like one.
+        crate::fs::NodeKind::File { .. }
+            if m.fs.is_local()
+                && node.ext().is_some_and(|e| ["zip", "7z", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz"].contains(&e.as_str())) =>
+        {
+            ArchiveKind::Ok
+        }
         _ => ArchiveKind::None,
     }
 }

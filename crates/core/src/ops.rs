@@ -86,8 +86,8 @@ impl Model {
                 let text = self.fs.node(node).name.clone();
                 self.editing = Some(Editing::Name { panel, node, text, journal: None, error: None });
             }
-            // Archives on a real disk arrive in F4.
-            Intent::Pack { .. } | Intent::Unpack { .. } if self.fs.is_local() => self.notice = Some(Msg::new("hint.later")),
+            Intent::Pack { panel, items, settings } if self.fs.is_local() => self.local_pack(panel, items, settings),
+            Intent::Unpack { panel, archives, settings } if self.fs.is_local() => self.local_unpack(panel, archives, settings),
             Intent::Pack { panel, items, settings } => self.pack(panel, items, settings),
             Intent::Unpack { panel, archives, settings } => self.unpack(panel, archives, settings),
             Intent::Trash { panel, items } => {
@@ -377,7 +377,7 @@ impl Model {
     }
 
     /// Only `nodes` marked in every folder tab showing `dir` (after Pack and Unpack).
-    fn mark_only_in(&mut self, dir: NodeId, nodes: &[NodeId]) {
+    pub(crate) fn mark_only_in(&mut self, dir: NodeId, nodes: &[NodeId]) {
         for p in [PanelId::Left, PanelId::Right] {
             if self.folder(p).map(|pl| pl.dir) != Some(dir) {
                 continue;

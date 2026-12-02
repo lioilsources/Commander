@@ -347,3 +347,17 @@ ui.sync_clash	{items} will be skipped: a file against a folder.
 ui.sync_second	Are you sure? {items} of {total} in the target will go to the trash.
 ui.run	Run
 ui.yes_trash	Yes, to the trash
+run.pack	Packing
+run.unpack	Unpacking
+hint.encrypted	The archive has a password. I cannot unpack those yet.
+hint.broken_archive	The archive is damaged or I cannot read it.
+hint.multipart	I cannot unpack archives split into several parts.
+hint.archive_too_many	The archive has more than 200,000 items; I will not unpack it.
+hint.archive_no_space	The archive's contents do not fit on the disk.
+skip.outside	The item would end up outside the target folder; skipped.
+skip.link_outside	The link points outside the target folder; skipped.
+skip.link_zip	A link cannot be stored in a ZIP; skipped.
+skip.bomb	The item is bigger than the archive claims; skipped.
+skip.no_space	The disk ran out of space; item skipped.
+skip.special	A special file (device or pipe); skipped.
+skip.failed	The item could not be created.
