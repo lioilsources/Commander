@@ -1,7 +1,8 @@
 //! Work on a real disk (plan 9, 12.2): the model describes a job, the host runs it on a worker
 //! thread and reports progress and the outcome back as intents. Pure data, builds for wasm.
 
-use crate::settings::OnConflict;
+use crate::settings::{OnConflict, PermSpec, SyncSettings};
+use crate::sync::SyncPlan;
 use crate::text::Msg;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -15,6 +16,13 @@ pub enum Action {
     List {
         path: PathBuf,
         recursive: bool,
+    },
+    /// Compute the Srovnat preview off the UI thread; the answer comes back as `Intent::SyncPlanned`.
+    PlanSync {
+        src: PathBuf,
+        dst: PathBuf,
+        items: Vec<String>,
+        settings: SyncSettings,
     },
     Run(Job),
     Pause,
@@ -40,6 +48,25 @@ pub enum JobKind {
     Rename {
         from: PathBuf,
         to: PathBuf,
+    },
+    /// Run a Srovnat plan computed before (plan 6.15).
+    Sync {
+        src: PathBuf,
+        dst: PathBuf,
+        plan: SyncPlan,
+    },
+    /// chmod (plan 6.16); on Windows only the read-only flag follows the owner's write bit.
+    Perms {
+        items: Vec<PathBuf>,
+        spec: PermSpec,
+        recursive: bool,
+    },
+    /// chown to a user and/or group by name (plan 6.16).
+    Owner {
+        items: Vec<PathBuf>,
+        user: Option<String>,
+        group: Option<String>,
+        recursive: bool,
     },
     /// Undo of a journal entry: the steps run in reverse order.
     Undo {
@@ -84,6 +111,17 @@ pub enum DiskUndo {
     },
     /// A folder emptied by a merging move was removed; undo creates it again.
     RemovedEmptyDir(PathBuf),
+    /// Permission bits before a change.
+    ModeBack {
+        path: PathBuf,
+        mode: u32,
+    },
+    /// Owner and group ids before a change.
+    OwnerBack {
+        path: PathBuf,
+        uid: u32,
+        gid: u32,
+    },
 }
 
 impl DiskUndo {
@@ -94,6 +132,7 @@ impl DiskUndo {
             DiskUndo::RemoveCreated(p) | DiskUndo::RemovedEmptyDir(p) => parent(p).into_iter().collect(),
             DiskUndo::RestoreTrash(t) => parent(&t.original).into_iter().collect(),
             DiskUndo::MoveBack { now, back } | DiskUndo::RenameBack { now, back } => parent(now).into_iter().chain(parent(back)).collect(),
+            DiskUndo::ModeBack { path, .. } | DiskUndo::OwnerBack { path, .. } => parent(path).into_iter().collect(),
         }
     }
 }
@@ -178,6 +217,11 @@ pub fn undo_steps_valid(steps: &[DiskUndo]) -> bool {
                 }
                 gone.remove(p);
                 made.insert(p.clone());
+            }
+            DiskUndo::ModeBack { path, .. } | DiskUndo::OwnerBack { path, .. } => {
+                if !exists(path, &made, &gone) {
+                    return false;
+                }
             }
         }
     }

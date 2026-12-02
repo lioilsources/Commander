@@ -48,11 +48,23 @@ Dogfood F1 (Ol1n): viz plán 14, F1.
 - [x] chyby lidskou řečí (9.5) a Podrobnosti
 - [x] pískoviště `~/CommanderTest`, `--no-sandbox`, `--sandbox`
 - [x] vlastnostní test operací a Zpět nad dočasnou složkou (M2)
-- [ ] totéž na Windows a Linuxu (CI to spouští)
+- [x] totéž na Windows a Linuxu (CI, PR #2)
 - [ ] kopie 10 000 souborů a 20 GB, zrušení a vrácení (měření)
 - [ ] průběžné načítání Naplocho
 
 Rozhodnutí: `docs/decisions/F2-disk.md`.
 
-## F3 až F8
+## F3 — Srovnat, Práva, Vlastník (2026-12-02)
+- [x] plán srovnání nad dvěma výpisy (`core::sync`), náhled s čísly, Spustit a Zrušit, druhé potvrzení
+- [x] Srovnat na disku i ve cvičném stromu, starší verze a mazání do koše, Zpět
+- [x] „Všechno je stejné" hned po srovnání; vlastnostní test, že výchozí nastavení v cíli nic neztratí
+- [x] náhled 2 × 20 000 souborů pod 10 s (0,14 s na M2)
+- [x] Práva a Vlastník na disku jako úlohy se Zpět, pojistky systémových kořenů
+- [ ] povýšení přes `pkexec` a `osascript` (vynecháno, platí věta o správci)
+- [ ] Windows: formulář Práv jen s „Jen pro čtení"
+- [ ] dogfood
+
+Rozhodnutí: `docs/decisions/F3-sync.md`.
+
+## F4 až F8
 - [ ] nezačato

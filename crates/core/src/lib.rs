@@ -11,19 +11,18 @@ pub mod model;
 pub mod ops;
 pub mod sample;
 pub mod settings;
+pub mod sync;
+pub mod sync_ops;
 pub mod text;
 
 pub use grammar::{DragSource, DropTarget, Intent, Resolution, Tool, Verb, describe, resolve};
 pub use model::{Model, PanelId};
 pub use text::{Lang, Msg};
 
-/// Commands that belong to later phases are grey with this sentence (plan F1 items 8 and 9).
+/// Commands that belong to later phases are grey with this sentence (plan 14).
 /// On a real disk archives wait for F4.
 pub fn phase_gate(src: &DragSource, local: bool) -> Option<Msg> {
     match src {
-        DragSource::Verb(Verb::Sync(_)) | DragSource::Tool(Tool::Perms(_)) | DragSource::Tool(Tool::Owner(_)) => {
-            Some(Msg::new("hint.later"))
-        }
         DragSource::Tool(Tool::Pack(_)) | DragSource::Tool(Tool::Unpack(_)) if local => Some(Msg::new("hint.later")),
         _ => None,
     }

@@ -1,11 +1,13 @@
 //! The job worker (plan 9): plan first, then copy into `.<name>.part` files, keep times and
 //! permissions, never stop on one failed item, pause and cancel, and record how to undo.
 
+use crate::attrs;
 use crate::disk::{err_msg, free_space};
 use crate::trash::TrashBin;
 use commander_core::format;
 use commander_core::job::{DiskUndo, ItemError, Job, JobKind, JobOutcome, JobStatus};
-use commander_core::settings::OnConflict;
+use commander_core::settings::{OnConflict, PermSpec};
+use commander_core::sync::{SyncPlan, SyncStep};
 use commander_core::text::{Lang, Msg, render};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -149,6 +151,9 @@ pub fn run_job(job: &Job, trash: &dyn TrashBin, ctl: &Control, progress: &mut dy
         JobKind::Transfer { mv: false, .. } => "run.copy",
         JobKind::Trash { .. } => "run.trash",
         JobKind::Undo { .. } => "run.undo",
+        JobKind::Sync { .. } => "run.sync",
+        JobKind::Perms { .. } => "run.perms",
+        JobKind::Owner { .. } => "run.owner",
         _ => "run.other",
     };
     let mut r = Run {
@@ -200,8 +205,35 @@ pub fn run_job(job: &Job, trash: &dyn TrashBin, ctl: &Control, progress: &mut dy
             }
         }
         JobKind::Undo { steps, .. } => r.undo(steps),
+        JobKind::Sync { src, dst, plan } => r.sync(src, dst, plan),
+        JobKind::Perms { items, spec, recursive } => r.perms(items, *spec, *recursive),
+        JobKind::Owner { items, user, group, recursive } => r.owner(items, user.as_deref(), group.as_deref(), *recursive),
     }
     r.out
+}
+
+/// The items and, with `recursive`, everything below them; parents before children, links
+/// not followed.
+fn with_contents(items: &[PathBuf], recursive: bool) -> Vec<PathBuf> {
+    let mut out = vec![];
+    for p in items {
+        let mut stack = vec![p.clone()];
+        while let Some(x) = stack.pop() {
+            let is_dir = std::fs::symlink_metadata(&x).is_ok_and(|m| m.is_dir());
+            out.push(x.clone());
+            if recursive
+                && is_dir
+                && let Ok(rd) = std::fs::read_dir(&x)
+            {
+                stack.extend(rd.flatten().map(|e| e.path()));
+            }
+        }
+    }
+    out
+}
+
+fn parent_made(rel: &str, made: &std::collections::HashSet<String>) -> bool {
+    rel.rfind('/').is_some_and(|i| made.contains(&rel[..i]))
 }
 
 fn same_name_ignoring_case(a: &Path, b: &Path) -> bool {
@@ -481,6 +513,11 @@ impl Run<'_> {
                 DiskUndo::MoveBack { now, back } => self.move_back(now, back),
                 DiskUndo::RenameBack { now, back } => std::fs::rename(now, back),
                 DiskUndo::RemovedEmptyDir(p) => std::fs::create_dir(p),
+                DiskUndo::ModeBack { path, mode } => attrs::set_mode(path, *mode),
+                #[cfg(unix)]
+                DiskUndo::OwnerBack { path, uid, gid } => attrs::chown(path, Some(*uid), Some(*gid)),
+                #[cfg(not(unix))]
+                DiskUndo::OwnerBack { .. } => Err(io::Error::from(io::ErrorKind::Unsupported)),
             };
             match r {
                 Ok(()) => self.out.done += 1,
@@ -489,6 +526,7 @@ impl Run<'_> {
                         DiskUndo::RemoveCreated(p) | DiskUndo::RemovedEmptyDir(p) => p.clone(),
                         DiskUndo::RestoreTrash(t) => t.original.clone(),
                         DiskUndo::MoveBack { now, .. } | DiskUndo::RenameBack { now, .. } => now.clone(),
+                        DiskUndo::ModeBack { path, .. } | DiskUndo::OwnerBack { path, .. } => path.clone(),
                     };
                     self.fail(&p, &e);
                 }
@@ -496,6 +534,172 @@ impl Run<'_> {
             self.st.done_items += 1;
             self.tick(false);
         }
+    }
+
+    /// Srovnat (plan 6.15): runs the plan shown in the preview. Whatever changed in the meantime
+    /// is skipped and reported, never overwritten.
+    fn sync(&mut self, src: &Path, dst: &Path, plan: &SyncPlan) {
+        self.st.total_items = plan.steps.len() as u64;
+        self.st.total_bytes = plan.total_bytes();
+        let mut made = std::collections::HashSet::new();
+        for step in &plan.steps {
+            if self.stopped() {
+                break;
+            }
+            match step {
+                SyncStep::MakeDir { rel } => {
+                    let to = dst.join(rel);
+                    match std::fs::create_dir(&to) {
+                        Ok(()) => {
+                            if !parent_made(rel, &made) {
+                                self.out.undo.push(DiskUndo::RemoveCreated(to));
+                            }
+                            made.insert(rel.clone());
+                            self.out.done += 1;
+                        }
+                        Err(e) => self.fail(&to, &e),
+                    }
+                    self.st.done_items += 1;
+                }
+                SyncStep::Copy { rel, .. } => {
+                    let (from, to) = (src.join(rel), dst.join(rel));
+                    if exists(&to) {
+                        self.fail(&to, &io::Error::new(io::ErrorKind::AlreadyExists, "appeared after the preview"));
+                        self.st.done_items += 1;
+                        continue;
+                    }
+                    let meta = match std::fs::symlink_metadata(&from) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            self.fail(&from, &e);
+                            self.st.done_items += 1;
+                            continue;
+                        }
+                    };
+                    if self.copy_file(&from, &to, &meta) {
+                        if !parent_made(rel, &made) {
+                            self.out.undo.push(DiskUndo::RemoveCreated(to));
+                        }
+                        self.out.done += 1;
+                    }
+                }
+                SyncStep::Update { rel, .. } => {
+                    let (from, to) = (src.join(rel), dst.join(rel));
+                    let meta = match std::fs::symlink_metadata(&from) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            self.fail(&from, &e);
+                            self.st.done_items += 1;
+                            continue;
+                        }
+                    };
+                    // The older version goes to the trash before it is replaced.
+                    let ticket = match self.trash.trash(&to) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            self.fail(&to, &e);
+                            self.st.done_items += 1;
+                            continue;
+                        }
+                    };
+                    if self.copy_file(&from, &to, &meta) {
+                        self.out.undo.push(DiskUndo::RestoreTrash(ticket));
+                        self.out.undo.push(DiskUndo::RemoveCreated(to));
+                        self.out.done += 1;
+                    } else if self.trash.restore(&ticket).is_err() {
+                        self.out.undo.push(DiskUndo::RestoreTrash(ticket));
+                    }
+                }
+                SyncStep::Delete { rel, .. } => {
+                    let to = dst.join(rel);
+                    match self.trash.trash(&to) {
+                        Ok(t) => {
+                            self.out.undo.push(DiskUndo::RestoreTrash(t));
+                            self.out.done += 1;
+                        }
+                        Err(e) => self.fail(&to, &e),
+                    }
+                    self.st.done_items += 1;
+                }
+            }
+            self.tick(false);
+        }
+    }
+
+    fn perms(&mut self, items: &[PathBuf], spec: PermSpec, recursive: bool) {
+        let todo = with_contents(items, recursive);
+        self.st.total_items = todo.len() as u64;
+        // Children first: a folder that loses its x bit would lock them away.
+        for p in todo.iter().rev() {
+            if self.stopped() {
+                break;
+            }
+            let is_dir = std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+            match attrs::mode(p) {
+                Ok(old) => {
+                    let new = spec.apply(old, is_dir);
+                    if new != old {
+                        match attrs::set_mode(p, new) {
+                            Ok(()) => {
+                                self.out.undo.push(DiskUndo::ModeBack { path: p.clone(), mode: old });
+                                self.out.done += 1;
+                            }
+                            Err(e) => self.fail(p, &e),
+                        }
+                    }
+                }
+                Err(e) => self.fail(p, &e),
+            }
+            self.st.done_items += 1;
+            self.tick(false);
+        }
+    }
+
+    #[cfg(unix)]
+    fn owner(&mut self, items: &[PathBuf], user: Option<&str>, group: Option<&str>, recursive: bool) {
+        let uid = match user.map(attrs::user_id) {
+            Some(None) => return self.out.refused = Some(Msg::new("hint.owner_unknown")),
+            x => x.flatten(),
+        };
+        let gid = match group.map(attrs::group_id) {
+            Some(None) => return self.out.refused = Some(Msg::new("hint.owner_unknown")),
+            x => x.flatten(),
+        };
+        let todo = with_contents(items, recursive);
+        self.st.total_items = todo.len() as u64;
+        for p in &todo {
+            if self.stopped() {
+                break;
+            }
+            match attrs::owner_ids(p) {
+                Ok((ou, og)) => {
+                    let u = uid.filter(|u| *u != ou);
+                    let g = gid.filter(|g| *g != og);
+                    if u.is_some() || g.is_some() {
+                        match attrs::chown(p, u, g) {
+                            Ok(()) => {
+                                self.out.undo.push(DiskUndo::OwnerBack { path: p.clone(), uid: ou, gid: og });
+                                self.out.done += 1;
+                            }
+                            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => self.out.errors.push(ItemError {
+                                path: p.to_string_lossy().into_owned(),
+                                msg: Msg::new("hint.owner_admin"),
+                                detail: format!("{e} ({})", p.display()),
+                            }),
+                            Err(e) => self.fail(p, &e),
+                        }
+                    }
+                }
+                Err(e) => self.fail(p, &e),
+            }
+            self.st.done_items += 1;
+            self.tick(false);
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn owner(&mut self, _items: &[PathBuf], _user: Option<&str>, _group: Option<&str>, _recursive: bool) {
+        self.out.refused = Some(Msg::new("hint.later"));
     }
 
     fn move_back(&mut self, now: &Path, back: &Path) -> io::Result<()> {

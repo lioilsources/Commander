@@ -324,3 +324,26 @@ notice.names_changed.one	{n} name adjusted
 notice.names_changed.other	{n} names adjusted
 notice.failed.one	{n} item failed
 notice.failed.other	{n} items failed
+notice.sync_computing	Working out what to sync…
+notice.sync_same	Everything is the same.
+notice.sync_clashes.one	{n} file against a folder
+notice.sync_clashes.other	{n} files against folders
+notice.synced	Synced into {dst}
+notice.owner	Owner changed: {things}
+hint.owner_admin	Changing the owner needs the computer's administrator.
+hint.owner_unknown	This computer does not know that user or group.
+run.sync	Syncing
+run.perms	Changing permissions
+run.owner	Changing the owner
+ui.sync_settings	Settings: {preset} · {deletes}
+sync.nothing_deleted	nothing is deleted
+sync.deletes_extra	deletes what the target has extra
+ui.sync_new	{files} and {dirs} will be copied ({size}).
+ui.sync_new_files	{files} will be copied ({size}).
+ui.sync_update	{files} will be updated ({size}). Older versions go to the trash.
+ui.sync_newer	Newer in the target, left alone: {files}.
+ui.sync_delete	{items} the source does not have will go to the trash.
+ui.sync_clash	{items} will be skipped: a file against a folder.
+ui.sync_second	Are you sure? {items} of {total} in the target will go to the trash.
+ui.run	Run
+ui.yes_trash	Yes, to the trash
