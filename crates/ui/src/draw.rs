@@ -1011,10 +1011,14 @@ fn sync_sheet(
     s.click(no, Click::I(Intent::CancelSheet));
 }
 
+/// Third-party licences and new versions live on the web: the app never downloads updates.
+const LICENSES_URL: &str = "https://github.com/lioilsources/Commander/blob/main/THIRD-PARTY-LICENSES.md";
+const RELEASES_URL: &str = "https://github.com/lioilsources/Commander/releases/latest";
+
 fn settings_sheet(s: &mut CommanderUi, ctx: &egui::Context, main: Rect) {
     use crate::FontSize;
     use commander_core::text::Lang;
-    let (p, r) = modal(s, ctx, main, vec2(560.0, 470.0));
+    let (p, r) = modal(s, ctx, main, vec2(560.0, 520.0));
     let mut y = r.top() + 22.0;
     let x = r.left() + 24.0;
     txt(&p, pos2(x, y), Align2::LEFT_TOP, &s.t("settings.title"), bold(22.0), BLACK);
@@ -1070,7 +1074,17 @@ fn settings_sheet(s: &mut CommanderUi, ctx: &egui::Context, main: Rect) {
     txt(&p, pos2(x, y), Align2::LEFT_TOP, &s.t("settings.licenses"), bold(TEXT), BLACK);
     y += 22.0;
     let g = p.layout(s.t("settings.licenses_text"), font(SMALL), BLACK, r.width() - 48.0);
+    let gh = g.size().y;
     p.galley(pos2(x, y), g, BLACK);
+    y += gh + 10.0;
+    let mut bx = x;
+    for (k, url) in [("settings.licenses_list", LICENSES_URL), ("settings.updates", RELEASES_URL)] {
+        let t = s.t(k);
+        let br = Rect::from_min_size(pos2(bx, y), vec2(text_w(&p, &t, &bold(TEXT)) + 28.0, 30.0));
+        button(&p, br, &t, TEAL, BLACK);
+        s.click(br, Click::Url(url));
+        bx = br.right() + 10.0;
+    }
     let ok = Rect::from_min_size(pos2(r.right() - 90.0, r.bottom() - 54.0), vec2(66.0, 34.0));
     button(&p, ok, "✓", BLUE, WHITE);
     s.click(ok, Click::Settings(false));

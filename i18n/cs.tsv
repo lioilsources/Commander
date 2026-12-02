@@ -383,3 +383,5 @@ ui.page	Strana {n} z {total}
 ui.fullscreen	Celá obrazovka
 ui.close	Zavřít
 ui.loading	Načítám…
+settings.licenses_list	Celý seznam licencí
+settings.updates	Nové verze

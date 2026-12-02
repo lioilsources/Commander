@@ -93,5 +93,17 @@ Rozhodnutí: `docs/decisions/F4-archives.md`.
 
 Rozhodnutí: `docs/decisions/F5-windows.md`.
 
-## F6 až F8
-- [ ] nezačato
+## F6 — Video a zvuk
+- [ ] čeká na libmpv a měření S3 (Ol1nova rozhodnutí)
+
+## F7 — Sdílené složky
+- [ ] čeká na NAS a rozhodnutí S6
+
+## F8 — Balení a vydání (rozpracováno 2026-12-02)
+- [x] `cargo xtask package`: DMG s univerzální binárkou (ověřeno na M2), zip pro Windows, AppImage x86_64 a aarch64
+- [x] názvy podle pravidel olin.now (`commander-vX-macos.dmg`, `-windows-`, `.AppImage`)
+- [x] `release.yml` na tag `v*`, podpis a notarizace jen s tajemstvími
+- [x] ikona aplikace, `THIRD-PARTY-LICENSES.md` s kontrolou GPL v CI, odkazy na licence a nové verze v nastavení
+- [ ] podpis a notarizace macOS (tajemství Developer ID)
+- [ ] podepsaný instalátor Windows, libmpv v balíčku (F6)
+- [ ] čistý počítač každého systému

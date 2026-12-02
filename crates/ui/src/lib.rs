@@ -179,6 +179,8 @@ pub enum Click {
     TourSkip,
     TourRestart,
     ClearCache,
+    /// A web page in the browser: licences, new versions (plan F8; no automatic updates).
+    Url(&'static str),
 }
 
 #[derive(Clone, Debug)]
@@ -413,6 +415,7 @@ impl CommanderUi {
             }
             Click::CloseForm => self.form = None,
             Click::Settings(open) => self.settings_open = open,
+            Click::Url(u) => ctx.open_url(egui::OpenUrl::new_tab(u)),
             Click::Lang(l) => {
                 self.model.lang = l;
                 self.dirty = true;

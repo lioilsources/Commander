@@ -371,3 +371,5 @@ ui.page	Page {n} of {total}
 ui.fullscreen	Full screen
 ui.close	Close
 ui.loading	Loading…
+settings.licenses_list	Full licence list
+settings.updates	New versions

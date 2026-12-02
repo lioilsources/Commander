@@ -24,6 +24,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: Licences allowed by plan 12.9 (no GPL)
+        run: cargo xtask licenses --check
 
   demo:
     runs-on: ubuntu-latest
