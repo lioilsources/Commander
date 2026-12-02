@@ -8,6 +8,7 @@ pub mod grammar;
 pub mod job;
 pub mod local;
 pub mod model;
+pub mod open;
 pub mod ops;
 pub mod sample;
 pub mod settings;

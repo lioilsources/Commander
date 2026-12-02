@@ -361,3 +361,13 @@ skip.bomb	The item is bigger than the archive claims; skipped.
 skip.no_space	The disk ran out of space; item skipped.
 skip.special	A special file (device or pipe); skipped.
 skip.failed	The item could not be created.
+notice.open_system_practice	In the full app the system would open {name}.
+notice.gallery_elsewhere	The panel shows another folder now; marks stay as they are.
+notice.handed_to_system	The viewer could not load {name}; the system opened it.
+ui.close_all_windows	Close all windows
+ui.open_in_system	Open in the system
+ui.separately	separately
+ui.page	Page {n} of {total}
+ui.fullscreen	Full screen
+ui.close	Close
+ui.loading	Loading…

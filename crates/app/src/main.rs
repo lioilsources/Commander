@@ -8,6 +8,7 @@
 //!   commander --data <dir>            keep the database somewhere else
 //!   commander --shot <scene> <png>    render one fixed scene and exit (cargo xtask shots)
 
+mod images;
 mod store;
 
 use commander_core::grammar::Intent;
@@ -46,6 +47,8 @@ fn plan_sync(src: &std::path::Path, dst: &std::path::Path, items: &[String], set
 
 struct App {
     ui: CommanderUi,
+    /// Gallery thumbnails on disk (plan 8.4).
+    thumbs: Option<PathBuf>,
     store: Option<store::Store>,
     last_save: Instant,
     shot: Option<Shot>,
@@ -97,6 +100,11 @@ impl App {
                             wake();
                         });
                         disk.plans.push(rx);
+                    }
+                    Action::OpenSystem(p) => {
+                        if let Err(e) = commander_platform::images::open_in_system(&p) {
+                            self.ui.model.apply(Intent::Notice(commander_platform::disk::err_msg(&e)));
+                        }
                     }
                     Action::Run(job) => disk.exec.submit(job),
                     Action::Pause => disk.exec.pause(),
@@ -160,6 +168,9 @@ impl eframe::App for App {
                 wake,
             });
             self.ui.model.apply(Intent::SetAccounts(accounts()));
+            let cache = self.thumbs.clone().unwrap_or_else(|| std::env::temp_dir().join("commander-thumbs"));
+            let c2 = ctx.clone();
+            self.ui.images = Some(Box::new(images::Loader::new(cache, Arc::new(move || c2.request_repaint()))));
         }
         self.host();
         self.ui.show(ui);
@@ -171,7 +182,7 @@ impl eframe::App for App {
             shot.frames += 1;
             if shot.done.load(Ordering::SeqCst) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            } else if shot.frames >= 12 && !shot.requested {
+            } else if shot.frames >= 40 && !shot.requested {
                 shot.requested = true;
                 let out = shot.out.clone();
                 let done = shot.done.clone();
@@ -272,6 +283,7 @@ fn main() -> eframe::Result {
         size = [1600.0, 1000.0];
         App {
             ui,
+            thumbs: None,
             store: None,
             last_save: Instant::now(),
             shot: Some(Shot { out: out.into(), frames: 0, done: Arc::new(AtomicBool::new(false)), requested: false }),
@@ -283,7 +295,8 @@ fn main() -> eframe::Result {
             .or_else(|| directories::ProjectDirs::from("com", "ol1n", "Commander").map(|d| d.config_dir().to_path_buf()));
         let practice = flag("--practice");
         let file = if practice { "practice.sqlite" } else { "commander.sqlite" };
-        let store = data.and_then(|d| store::Store::open(&d.join(file)).ok());
+        let store = data.as_ref().and_then(|d| store::Store::open(&d.join(file)).ok());
+        let thumbs = data.as_ref().map(|d| d.join("thumbs"));
         let (fresh, local) = if practice {
             (commander_core::practice_model(lang), false)
         } else {
@@ -312,7 +325,7 @@ fn main() -> eframe::Result {
         if arg("--lang").is_some() {
             model.lang = lang;
         }
-        App { ui: CommanderUi::new(model, prefs), store, last_save: Instant::now(), shot: None, disk: None }
+        App { ui: CommanderUi::new(model, prefs), thumbs, store, last_save: Instant::now(), shot: None, disk: None }
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([1180.0, 680.0]).with_title("Commander"),

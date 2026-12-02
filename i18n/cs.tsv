@@ -373,3 +373,13 @@ skip.bomb	Položka je větší, než archiv tvrdí, přeskočeno.
 skip.no_space	Došlo místo na disku, položka přeskočena.
 skip.special	Zvláštní soubor (zařízení nebo roura), přeskočeno.
 skip.failed	Položku se nepodařilo vytvořit.
+notice.open_system_practice	V plné aplikaci by {name} otevřel systém.
+notice.gallery_elsewhere	Panel už ukazuje jinou složku, označení se nezmění.
+notice.handed_to_system	{name} náhled nenačetl, otevřel ho systém.
+ui.close_all_windows	Zavřít všechna okna
+ui.open_in_system	Otevřít v systému
+ui.separately	zvlášť
+ui.page	Strana {n} z {total}
+ui.fullscreen	Celá obrazovka
+ui.close	Zavřít
+ui.loading	Načítám…

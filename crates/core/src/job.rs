@@ -24,6 +24,8 @@ pub enum Action {
         items: Vec<String>,
         settings: SyncSettings,
     },
+    /// Hand a file to the system's default application (plan 8.1).
+    OpenSystem(PathBuf),
     Run(Job),
     Pause,
     Resume,

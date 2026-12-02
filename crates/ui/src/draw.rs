@@ -53,7 +53,7 @@ fn check_box(p: &Painter, c: Pos2, marked: bool, color: Color32) {
 }
 
 impl CommanderUi {
-    fn hit(&mut self, rect: Rect, kind: HitKind) {
+    pub(crate) fn hit(&mut self, rect: Rect, kind: HitKind) {
         self.frame.hits.push(Hit { rect, kind });
     }
     fn click(&mut self, rect: Rect, c: Click) {
@@ -710,6 +710,15 @@ fn queue_bar(s: &mut CommanderUi, p: &Painter, r: Rect) {
             None => s.t("ui.ready"),
         }
     };
+    // Visible while a viewer or a gallery is open (plan 8.6); the shelf does not count.
+    if !s.model.windows.is_empty() {
+        let t = s.t("ui.close_all_windows");
+        let w = text_w(p, &t, &bold(TEXT)) + 24.0;
+        let b = Rect::from_min_size(pos2(right - w, r.top() + 6.0), vec2(w, r.height() - 12.0));
+        button(p, b, &t, GREY, BLACK);
+        s.click(b, Click::I(Intent::CloseAllWindows));
+        right = b.left() - 10.0;
+    }
     if s.model.running.is_none() && !s.model.last_errors.is_empty() {
         let d = Rect::from_min_size(pos2(right - 120.0, r.top() + 6.0), vec2(116.0, r.height() - 12.0));
         button(p, d, &s.t("ui.details"), GREY, BLACK);

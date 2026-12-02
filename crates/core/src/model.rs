@@ -252,6 +252,11 @@ pub struct Model {
     /// Items a finished job created; marked when their folder is read again.
     #[serde(skip)]
     pub(crate) pending_marks: Vec<std::path::PathBuf>,
+    /// Image viewers and galleries (plan 8); not kept across restarts.
+    #[serde(skip)]
+    pub windows: Vec<crate::open::Win>,
+    #[serde(skip)]
+    pub(crate) next_win: crate::open::WinId,
 }
 
 /// What the model remembers about a job until it is done.
@@ -333,6 +338,8 @@ impl Model {
             accounts: Accounts::default(),
             pending_sync: None,
             pending_marks: vec![],
+            windows: vec![],
+            next_win: 1,
         };
         for p in [PanelId::Left, PanelId::Right] {
             let t = m.folder_tab(home, home);
