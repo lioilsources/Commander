@@ -10,7 +10,7 @@ další fáze začíná až po něm (pravidlo 0.4).
 ## F0 — Ověření rizik
 - [ ] S1 tah mezi vlastními okny — čeká na tři systémy; F1 jede na záloze (vnořené odkladiště)
 - [ ] S2 přichycená okna a připínáček — čeká (patří před F5)
-- [ ] S3 video libmpv v egui — čeká (patří před F6)
+- [x] S3 video libmpv v egui — změřeno na M2 (F6: pět přehrávačů 1080p30, 30 fps)
 - [x] S4 100 000 řádků a natírání, M2: p95 9,9 ms (`docs/decisions/F0-S4.md`); Windows a Linux změřit
 - [x] S5 webové demo: wasm32 build, Chrome ok (`docs/decisions/F0-S5.md`); Firefox, Safari, dotyk změřit
 - [ ] S6 SMB — čeká na NAS (patří před F7)
