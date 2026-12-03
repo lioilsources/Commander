@@ -257,6 +257,9 @@ pub struct Model {
     pub windows: Vec<crate::open::Win>,
     #[serde(skip)]
     pub(crate) next_win: crate::open::WinId,
+    /// No libmpv: video and sound go to the system (plan 8.2).
+    #[serde(skip)]
+    pub media_off: bool,
 }
 
 /// What the model remembers about a job until it is done.
@@ -340,6 +343,7 @@ impl Model {
             pending_marks: vec![],
             windows: vec![],
             next_win: 1,
+            media_off: false,
         };
         for p in [PanelId::Left, PanelId::Right] {
             let t = m.folder_tab(home, home);

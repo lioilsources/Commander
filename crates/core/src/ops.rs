@@ -57,6 +57,8 @@ impl Model {
                     w.fullscreen = !w.fullscreen;
                 }
             }
+            Intent::WinMute { win } => self.win_mute(win),
+            Intent::WinPin { win } => self.win_pin(win),
             Intent::GalleryToggle { win, node } => self.gallery_toggle(win, node),
             Intent::GallerySeparately { win, node } => self.open_separately(win, node),
             Intent::WinToSystem { win, failed } => self.win_to_system(win, failed),

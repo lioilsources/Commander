@@ -42,13 +42,44 @@ pub struct WinState {
     pub placed: bool,
     pub zoom: f32,
     pub pan: Vec2,
+    pub pinned: bool,
+    /// The time-line knob while it is being dragged.
+    pub scrub: Option<f64>,
 }
 
 pub fn default_size(w: &Win) -> Vec2 {
     match w.kind {
         WinKind::Image { .. } => vec2(640.0, 400.0),
         WinKind::Gallery { .. } => vec2(900.0, 520.0),
+        WinKind::Media { audio: false, .. } => vec2(640.0, 400.0),
+        WinKind::Media { audio: true, .. } => vec2(420.0, 120.0),
     }
+}
+
+/// What the host's player shows this frame (plan 8.5).
+pub struct MediaView {
+    pub texture: Option<egui::TextureHandle>,
+    pub time: f64,
+    pub duration: f64,
+    pub paused: bool,
+    pub volume: f64,
+    pub failed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum MediaCmd {
+    TogglePause,
+    Seek(f64),
+    Volume(f64),
+}
+
+/// Plays video and sound (the app, through libmpv); none in the web demo and the practice tree.
+pub trait MediaSource {
+    /// Starts the player on first ask, keeps its mute in step with the model.
+    fn view(&mut self, ctx: &egui::Context, win: WinId, path: &std::path::Path, muted: bool) -> MediaView;
+    fn control(&mut self, win: WinId, c: MediaCmd);
+    /// Stops players whose windows closed.
+    fn retain(&mut self, alive: &[WinId]);
 }
 
 /// Where a new window goes (plan 8.6): beside the main window on the side with more room,
@@ -93,7 +124,9 @@ pub fn clamp_to_screen(p: Pos2, size: Vec2, monitor: Vec2) -> Pos2 {
 
 fn title(s: &CommanderUi, w: &Win) -> String {
     match &w.kind {
-        WinKind::Image { .. } => w.image().and_then(|n| s.model.fs.get(n)).map(|n| n.name.clone()).unwrap_or_default(),
+        WinKind::Image { .. } | WinKind::Media { .. } => {
+            w.image().and_then(|n| s.model.fs.get(n)).map(|n| n.name.clone()).unwrap_or_default()
+        }
         WinKind::Gallery { items, .. } => s.r(&Msg::new("count.files").n(items.len() as u64)),
     }
 }
@@ -101,9 +134,12 @@ fn title(s: &CommanderUi, w: &Win) -> String {
 /// Draws every open window; called once per frame from the main viewport.
 pub(crate) fn windows(s: &mut CommanderUi, ctx: &egui::Context) {
     let main_info = ctx.input(|i| (i.viewport().outer_rect, i.viewport().monitor_size, i.viewport().minimized));
-    // Minimising the main window hides its windows (plan 8.6); they come back with it.
-    if main_info.2 == Some(true) {
-        return;
+    // Minimising the main window hides its windows (plan 8.6); they come back with it. Pinned
+    // players stay.
+    let minimized = main_info.2 == Some(true);
+    if let Some(m) = s.media.as_mut() {
+        let alive: Vec<WinId> = s.model.windows.iter().filter(|w| matches!(w.kind, WinKind::Media { .. })).map(|w| w.id).collect();
+        m.retain(&alive);
     }
     let main = main_info.0.unwrap_or(Rect::from_min_size(Pos2::ZERO, ctx.content_rect().size()));
     let monitor = main_info.1.unwrap_or(vec2(main.right() + 1200.0, main.bottom() + 400.0));
@@ -113,6 +149,10 @@ pub(crate) fn windows(s: &mut CommanderUi, ctx: &egui::Context) {
     s.win_state.retain(|id, _| wins.iter().any(|w| w.id == *id));
     let mut intents: Vec<Intent> = vec![];
     for (nth, w) in wins.iter().enumerate() {
+        let pinned = matches!(w.kind, WinKind::Media { pinned: true, .. });
+        if minimized && !pinned {
+            continue;
+        }
         let st = s.win_state.entry(w.id).or_default();
         if !st.placed {
             st.size = s.prefs.win_rects.get(w.kind_key()).map(|r| vec2(r[2], r[3])).unwrap_or(default_size(w));
@@ -138,6 +178,16 @@ pub(crate) fn windows(s: &mut CommanderUi, ctx: &egui::Context) {
         }
         if placed && main_moved && !ctx.embed_viewports() {
             ctx.send_viewport_cmd_to(vid, ViewportCommand::OuterPosition(want));
+        }
+        // Připínáček: above every application (plan 8.6).
+        let level = if pinned { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
+        if !placed {
+            b = b.with_window_level(level);
+        } else if s.win_state.get(&w.id).is_some_and(|st| st.pinned != pinned) {
+            ctx.send_viewport_cmd_to(vid, ViewportCommand::WindowLevel(level));
+        }
+        if let Some(st) = s.win_state.get_mut(&w.id) {
+            st.pinned = pinned;
         }
         let mut out = WinOut::default();
         if ctx.embed_viewports() {
@@ -248,8 +298,185 @@ fn content(s: &mut CommanderUi, ui: &mut egui::Ui, w: &Win) -> WinOut {
             }
         }
         WinKind::Gallery { items, page, .. } => gallery(s, ui, w.id, items, *page, rect, &mut out),
+        WinKind::Media { node, audio, muted, pinned } => media(s, ui, w.id, *node, *audio, *muted, *pinned, rect, &mut out),
     }
     out
+}
+
+fn clock(t: f64) -> String {
+    let t = t.max(0.0) as u64;
+    if t >= 3600 { format!("{}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60) } else { format!("{}:{:02}", t / 60, t % 60) }
+}
+
+/// Video and sound window (plan 8.5): click on the picture plays and pauses; a time line to
+/// drag, volume, mute, the pin, open in the system, full screen, close.
+#[allow(clippy::too_many_arguments)]
+fn media(
+    s: &mut CommanderUi,
+    ui: &mut egui::Ui,
+    id: WinId,
+    n: NodeId,
+    audio: bool,
+    muted: bool,
+    pinned: bool,
+    rect: Rect,
+    out: &mut WinOut,
+) {
+    let p = ui.painter().clone();
+    p.rect_filled(rect, 0.0, VIEWER_BG);
+    let path = s.model.fs.is_local().then(|| s.model.fs.path_of(n)).flatten();
+    let view = match (path, s.media.as_mut()) {
+        (Some(path), Some(src)) => Some(src.view(ui.ctx(), id, &path, muted)),
+        _ => None,
+    };
+    if view.as_ref().is_some_and(|v| v.failed) {
+        out.intents.push(Intent::WinToSystem { win: id, failed: true });
+        return;
+    }
+    let bar_h = 76.0;
+    let bar = Rect::from_min_size(pos2(rect.left(), rect.bottom() - bar_h), vec2(rect.width(), bar_h));
+    let area = Rect::from_min_max(rect.min, pos2(rect.right(), bar.top()));
+    if !audio {
+        match view.as_ref().and_then(|v| v.texture.clone()) {
+            Some(t) => {
+                let sz = t.resolution_vec2();
+                let f = (area.width() / sz.x).min(area.height() / sz.y);
+                p.image(
+                    t.id(),
+                    Rect::from_center_size(area.center(), sz * f),
+                    Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            }
+            None if view.is_none() => placeholder(s, &p, area.shrink(16.0), n, true),
+            None => {
+                let t = s.t("ui.loading");
+                p.text(area.center(), Align2::CENTER_CENTER, t, font(TEXT), Color32::from_gray(0xAA));
+            }
+        }
+        if view.as_ref().is_some_and(|v| v.paused) {
+            let c = area.center();
+            p.circle_filled(c, 30.0, Color32::from_black_alpha(140));
+            p.add(egui::Shape::convex_polygon(
+                vec![c + vec2(-9.0, -14.0), c + vec2(15.0, 0.0), c + vec2(-9.0, 14.0)],
+                Color32::WHITE,
+                Stroke::NONE,
+            ));
+        }
+        if ui.interact(area, ui.scope_id().with(("pic", id)), Sense::click()).clicked()
+            && let Some(m) = s.media.as_mut()
+        {
+            m.control(id, MediaCmd::TogglePause);
+        }
+    } else {
+        let name = s.model.fs.node(n).name.clone();
+        p.text(
+            pos2(rect.left() + 14.0, rect.top() + 14.0),
+            Align2::LEFT_TOP,
+            elide_name(&p, &name, rect.width() - 28.0),
+            bold(TEXT),
+            Color32::WHITE,
+        );
+    }
+    p.rect_filled(bar, 0.0, Color32::from_rgb(0x2A, 0x2A, 0x2A));
+    // Time line, dragged to seek.
+    let (time, dur, paused, vol) = view.as_ref().map(|v| (v.time, v.duration, v.paused, v.volume)).unwrap_or((0.0, 0.0, true, 100.0));
+    let line = Rect::from_min_size(pos2(bar.left() + 14.0, bar.top() + 10.0), vec2(bar.width() - 28.0 - 110.0, 12.0));
+    let resp = ui.interact(line.expand2(vec2(0.0, 6.0)), ui.scope_id().with(("time", id)), Sense::click_and_drag());
+    let st = s.win_state.entry(id).or_default();
+    if let Some(pos) = resp.interact_pointer_pos()
+        && dur > 0.0
+        && (resp.dragged() || resp.clicked())
+    {
+        st.scrub = Some(((pos.x - line.left()) / line.width()).clamp(0.0, 1.0) as f64 * dur);
+    }
+    let shown = st.scrub.unwrap_or(time);
+    if (resp.drag_stopped() || resp.clicked())
+        && let Some(t) = st.scrub.take()
+        && let Some(m) = s.media.as_mut()
+    {
+        m.control(id, MediaCmd::Seek(t));
+    }
+    p.rect_filled(line.shrink2(vec2(0.0, 3.0)), 3.0, Color32::from_gray(0x55));
+    let frac = if dur > 0.0 { (shown / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    p.rect_filled(Rect::from_min_size(line.min + vec2(0.0, 3.0), vec2(line.width() * frac, 6.0)), 3.0, CYAN_TEXT);
+    p.circle_filled(pos2(line.left() + line.width() * frac, line.center().y), 7.0, Color32::WHITE);
+    p.text(
+        pos2(bar.right() - 14.0, line.center().y),
+        Align2::RIGHT_CENTER,
+        format!("{} / {}", clock(shown), clock(dur)),
+        font(SMALL),
+        Color32::from_gray(0xCC),
+    );
+    // Buttons.
+    let mut x = bar.left() + 10.0;
+    let y = bar.top() + 34.0;
+    let btn = |ui: &mut egui::Ui, x: &mut f32, label: &str, on: bool| -> bool {
+        let r = Rect::from_min_size(pos2(*x, y), vec2(crate::draw::text_w(ui.painter(), label, &bold(SMALL)) + 20.0, 30.0));
+        *x = r.right() + 6.0;
+        crate::draw::button(ui.painter(), r, label, if on { BLUE } else { Color32::from_gray(0x44) }, Color32::WHITE);
+        ui.interact(r, ui.scope_id().with((label, id)), Sense::click()).clicked()
+    };
+    // Play / pause drawn, not a font glyph (F1 decision 9).
+    let pr = Rect::from_min_size(pos2(x, y), vec2(40.0, 30.0));
+    let play_clicked = btn(ui, &mut x, "      ", false);
+    let c = pr.center();
+    if paused {
+        p.add(egui::Shape::convex_polygon(
+            vec![c + vec2(-5.0, -8.0), c + vec2(8.0, 0.0), c + vec2(-5.0, 8.0)],
+            Color32::WHITE,
+            Stroke::NONE,
+        ));
+    } else {
+        p.rect_filled(Rect::from_center_size(c - vec2(4.0, 0.0), vec2(4.0, 15.0)), 1.0, Color32::WHITE);
+        p.rect_filled(Rect::from_center_size(c + vec2(4.0, 0.0), vec2(4.0, 15.0)), 1.0, Color32::WHITE);
+    }
+    if play_clicked && let Some(m) = s.media.as_mut() {
+        m.control(id, MediaCmd::TogglePause);
+    }
+    let mute_t = s.t(if muted { "ui.unmute" } else { "ui.mute" });
+    if btn(ui, &mut x, &mute_t, muted) {
+        out.intents.push(Intent::WinMute { win: id });
+    }
+    // Volume: a short bar, click or drag.
+    let vr = Rect::from_min_size(pos2(x + 4.0, y + 9.0), vec2(80.0, 12.0));
+    x = vr.right() + 10.0;
+    let vresp = ui.interact(vr.expand(4.0), ui.scope_id().with(("vol", id)), Sense::click_and_drag());
+    if let Some(pos) = vresp.interact_pointer_pos()
+        && (vresp.dragged() || vresp.clicked())
+        && let Some(m) = s.media.as_mut()
+    {
+        m.control(id, MediaCmd::Volume(((pos.x - vr.left()) / vr.width()).clamp(0.0, 1.0) as f64 * 100.0));
+    }
+    p.rect_filled(vr.shrink2(vec2(0.0, 3.0)), 3.0, Color32::from_gray(0x55));
+    p.rect_filled(
+        Rect::from_min_size(vr.min + vec2(0.0, 3.0), vec2(vr.width() * (vol / 100.0).clamp(0.0, 1.0) as f32, 6.0)),
+        3.0,
+        Color32::from_gray(0xDD),
+    );
+    let pin_t = s.t("ui.pin");
+    if btn(ui, &mut x, &pin_t, pinned) {
+        out.intents.push(Intent::WinPin { win: id });
+    }
+    let sys = s.t("ui.open_in_system");
+    if btn(ui, &mut x, &sys, false) {
+        out.intents.push(Intent::WinToSystem { win: id, failed: false });
+    }
+    if !audio {
+        let fs = s.t("ui.fullscreen");
+        if btn(ui, &mut x, &fs, false) {
+            out.intents.push(Intent::WinFullscreen { win: id });
+            out.fullscreen = true;
+        }
+    }
+    let close = s.t("ui.close");
+    if btn(ui, &mut x, &close, false) {
+        out.close = true;
+    }
+}
+
+fn elide_name(p: &egui::Painter, s: &str, w: f32) -> String {
+    crate::draw::elide(p, s, &bold(TEXT), w)
 }
 
 /// Fit, wheel zoom, drag to pan (plan 8.3).
@@ -368,6 +595,16 @@ fn gallery(s: &mut CommanderUi, ui: &mut egui::Ui, id: WinId, items: &[NodeId], 
             let name = s.model.fs.node(n).name.clone();
             let shown = crate::draw::elide(&p, &name, &font(SMALL), r.width());
             p.text(pos2(r.center().x, r.bottom()), Align2::CENTER_BOTTOM, shown, font(SMALL), Color32::from_gray(0xDD));
+        }
+        // Video tiles carry a play mark (plan 8.4).
+        if alive && commander_core::filter::kind_of(s.model.fs.node(n)) == Some(commander_core::filter::Kind::Videos) {
+            let c = pic.center();
+            p.circle_filled(c, 18.0, Color32::from_black_alpha(150));
+            p.add(egui::Shape::convex_polygon(
+                vec![c + vec2(-6.0, -9.0), c + vec2(10.0, 0.0), c + vec2(-6.0, 9.0)],
+                Color32::WHITE,
+                Stroke::NONE,
+            ));
         }
         if marked.contains(&n) {
             p.rect_stroke(r.expand(3.0), 6.0, Stroke::new(4.0, YELLOW), StrokeKind::Outside);

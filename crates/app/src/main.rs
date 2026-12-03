@@ -7,8 +7,10 @@
 //!   commander --lang en               language override
 //!   commander --data <dir>            keep the database somewhere else
 //!   commander --shot <scene> <png>    render one fixed scene and exit (cargo xtask shots)
+//!   commander --shot local <png> --sandbox <dir> --open <file>   the real disk, Otevři on a file
 
 mod images;
+mod media;
 mod store;
 
 use commander_core::grammar::Intent;
@@ -60,6 +62,9 @@ struct Shot {
     frames: u32,
     done: Arc<AtomicBool>,
     requested: bool,
+    /// `--open <file>` (scene "local"): Otevři on that file first, to see a real viewer.
+    open: Option<PathBuf>,
+    started: Instant,
 }
 
 impl App {
@@ -171,8 +176,16 @@ impl eframe::App for App {
             let cache = self.thumbs.clone().unwrap_or_else(|| std::env::temp_dir().join("commander-thumbs"));
             let c2 = ctx.clone();
             self.ui.images = Some(Box::new(images::Loader::new(cache, Arc::new(move || c2.request_repaint()))));
+            // Video and sound inside only with libmpv; otherwise the system plays them (plan 8.2).
+            self.ui.model.media_off = !commander_platform::media::available();
+            let c3 = ctx.clone();
+            self.ui.media = Some(Box::new(media::Players::new(Arc::new(move || c3.request_repaint()))));
         }
         self.host();
+        if self.shot.is_some() {
+            // A screenshot captures one window: viewers render inside it.
+            ctx.set_embed_viewports(true);
+        }
         self.ui.show(ui);
         self.host();
         if self.ui.model.running.is_some() || !self.ui.model.jobs.is_empty() || self.ui.model.pending_sync.is_some() {
@@ -180,9 +193,17 @@ impl eframe::App for App {
         }
         if let Some(shot) = &mut self.shot {
             shot.frames += 1;
+            if shot.frames == 5
+                && let Some(f) = shot.open.take()
+                && let Some(n) = self.ui.model.fs.intern_path(&f)
+            {
+                self.ui.model.apply(Intent::Open { panel: PanelId::Left, items: vec![n] });
+            }
+            // A video needs a moment to show its first frames.
+            let settled = self.ui.model.windows.is_empty() || shot.started.elapsed() > Duration::from_secs(3);
             if shot.done.load(Ordering::SeqCst) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            } else if shot.frames >= 40 && !shot.requested {
+            } else if shot.frames >= 40 && settled && !shot.requested {
                 shot.requested = true;
                 let out = shot.out.clone();
                 let done = shot.done.clone();
@@ -299,7 +320,14 @@ fn main() -> eframe::Result {
             thumbs: None,
             store: None,
             last_save: Instant::now(),
-            shot: Some(Shot { out: out.into(), frames: 0, done: Arc::new(AtomicBool::new(false)), requested: false }),
+            shot: Some(Shot {
+                out: out.into(),
+                frames: 0,
+                done: Arc::new(AtomicBool::new(false)),
+                requested: false,
+                open: arg("--open").map(PathBuf::from),
+                started: Instant::now(),
+            }),
             disk: None,
         }
     } else {

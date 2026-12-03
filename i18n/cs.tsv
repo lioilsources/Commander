@@ -385,3 +385,6 @@ ui.close	Zavřít
 ui.loading	Načítám…
 settings.licenses_list	Celý seznam licencí
 settings.updates	Nové verze
+ui.mute	Ztlumit
+ui.unmute	Zvuk
+ui.pin	Připnout

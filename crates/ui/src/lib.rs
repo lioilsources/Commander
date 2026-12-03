@@ -292,6 +292,8 @@ pub struct CommanderUi {
     pub demo_hint: Option<(Msg, scenes::DemoPointer)>,
     /// Image decoding from the host; None in the web demo and over the practice tree.
     pub images: Option<Box<dyn windows::ImageSource>>,
+    /// Video and sound from the host (libmpv); None in the web demo and over the practice tree.
+    pub media: Option<Box<dyn windows::MediaSource>>,
     pub(crate) win_state: windows::WinStates,
     pub(crate) last_main: Option<Pos2>,
 }
@@ -319,6 +321,7 @@ impl CommanderUi {
             demo_pointer: None,
             demo_hint: None,
             images: None,
+            media: None,
             win_state: HashMap::new(),
             last_main: None,
         }

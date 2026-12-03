@@ -20,6 +20,7 @@ lzma-rust2 = "0.16"
 sevenz-rust2 = "0.20"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
 open = "5"
+libloading = "0.8"
 sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 
 [target.'cfg(unix)'.dependencies]

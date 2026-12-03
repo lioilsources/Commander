@@ -282,6 +282,13 @@ pub enum Intent {
     WinFullscreen {
         win: crate::open::WinId,
     },
+    WinMute {
+        win: crate::open::WinId,
+    },
+    /// Připínáček: above all applications, visible when the main window is minimised.
+    WinPin {
+        win: crate::open::WinId,
+    },
     GalleryToggle {
         win: crate::open::WinId,
         node: NodeId,
