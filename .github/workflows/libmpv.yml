@@ -50,7 +50,7 @@ jobs:
           B=libmpv-lgpl-macos-arm64
           mkdir -p $B
           cp prefix/lib/libmpv.2.dylib $B/
-          dylibbundler -b -x $B/libmpv.2.dylib -d $B/deps/ -p @loader_path/ -s prefix/lib
+          dylibbundler -cd -of -b -x $B/libmpv.2.dylib -d $B/deps/ -p @loader_path/ -s prefix/lib
           mv $B/deps/* $B/ && rmdir $B/deps
           install_name_tool -id @rpath/libmpv.2.dylib $B/libmpv.2.dylib
           for f in $B/*.dylib; do codesign --force --sign - "$f"; done
