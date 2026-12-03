@@ -3,7 +3,8 @@ name: libmpv (LGPL)
 # Builds libmpv without any GPL part (ffmpeg without --enable-gpl, mpv with -Dgpl=false), collects
 # the libraries it needs and attaches them to the pre-release "libmpv-lgpl-<mpv>". Release
 # packages bundle them (plan F8, decision F6-video). Every bundled library's licence is checked:
-# a GPL-only one fails the build (plan 12.9).
+# a GPL-only one fails the build (plan 12.9). The archive names (.tar.xz, "mac", "w64", "gnu")
+# match none of olin.now's download patterns, so the store never offers them as Commander.
 
 on:
   workflow_dispatch:
@@ -47,7 +48,7 @@ jobs:
           meson compile -C build && meson install -C build
       - name: Bundle with its libraries
         run: |
-          B=libmpv-lgpl-macos-arm64
+          B=libmpv-lgpl-mac-arm64
           mkdir -p $B
           cp prefix/lib/libmpv.2.dylib $B/
           dylibbundler -cd -of -b -x $B/libmpv.2.dylib -d $B/deps/ -p @loader_path/ -s prefix/lib
@@ -59,7 +60,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, subprocess, sys, glob
-          B = "libmpv-lgpl-macos-arm64"
+          B = "libmpv-lgpl-mac-arm64"
           own = {"libmpv", "libavcodec", "libavformat", "libavutil", "libavfilter", "libswscale", "libswresample", "libavdevice", "libpostproc"}
           # Homebrew states one licence per formula, tools included; these are the libraries' own.
           library_licence = {
@@ -100,17 +101,17 @@ jobs:
           PY
       - name: Sources and licence texts
         run: |
-          B=libmpv-lgpl-macos-arm64
+          B=libmpv-lgpl-mac-arm64
           mkdir -p $B/LICENSES
           cp ffmpeg-$FFMPEG/COPYING.LGPLv2.1 $B/LICENSES/ffmpeg-COPYING.LGPLv2.1
           cp mpv-$MPV/LICENSE.LGPL $B/LICENSES/mpv-LICENSE.LGPL
           printf 'ffmpeg %s: https://ffmpeg.org/releases/ffmpeg-%s.tar.xz (configured without --enable-gpl)\nmpv %s: https://github.com/mpv-player/mpv/archive/refs/tags/v%s.tar.gz (-Dgpl=false)\nBuilt by https://github.com/%s/actions/runs/%s\n' \
             $FFMPEG $FFMPEG $MPV $MPV "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > $B/SOURCES.txt
-          tar czf $B.tar.gz $B
+          tar cJf $B.tar.xz $B
       - uses: actions/upload-artifact@v4
         with:
-          name: libmpv-lgpl-macos-arm64
-          path: libmpv-lgpl-macos-arm64.tar.gz
+          name: libmpv-lgpl-mac-arm64
+          path: libmpv-lgpl-mac-arm64.tar.xz
 
   linux:
     strategy:
@@ -160,7 +161,7 @@ jobs:
           meson compile -C build && meson install -C build
       - name: Bundle with its libraries
         run: |
-          B=libmpv-lgpl-linux-${{ matrix.arch }}
+          B=libmpv-lgpl-gnu-${{ matrix.arch }}
           mkdir -p $B
           cp -L prefix/lib/libmpv.so.2 $B/
           # Only what libmpv itself needs, walked through NEEDED entries; the system's own
@@ -194,7 +195,7 @@ jobs:
           ls -la $B
       - name: Licences of everything bundled
         run: |
-          B=libmpv-lgpl-linux-${{ matrix.arch }}
+          B=libmpv-lgpl-gnu-${{ matrix.arch }}
           python3 - "$B" <<'PY'
           import os, subprocess, sys
           B = sys.argv[1]
@@ -238,18 +239,18 @@ jobs:
           PY
       - name: Sources and licence texts
         run: |
-          B=libmpv-lgpl-linux-${{ matrix.arch }}
+          B=libmpv-lgpl-gnu-${{ matrix.arch }}
           mkdir -p $B/LICENSES
           cp ffmpeg-$FFMPEG/COPYING.LGPLv2.1 $B/LICENSES/ffmpeg-COPYING.LGPLv2.1
           cp mpv-$MPV/LICENSE.LGPL $B/LICENSES/mpv-LICENSE.LGPL
           cp libplacebo/LICENSE $B/LICENSES/libplacebo-LICENSE
           printf 'ffmpeg %s (without --enable-gpl), mpv %s (-Dgpl=false), libplacebo %s\nBuilt by https://github.com/%s/actions/runs/%s\n' \
             $FFMPEG $MPV $PLACEBO "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > $B/SOURCES.txt
-          tar czf $B.tar.gz $B
+          tar cJf $B.tar.xz $B
       - uses: actions/upload-artifact@v4
         with:
-          name: libmpv-lgpl-linux-${{ matrix.arch }}
-          path: libmpv-lgpl-linux-${{ matrix.arch }}.tar.gz
+          name: libmpv-lgpl-gnu-${{ matrix.arch }}
+          path: libmpv-lgpl-gnu-${{ matrix.arch }}.tar.xz
 
   windows:
     runs-on: windows-latest
@@ -263,7 +264,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
-            make diffutils tar git python
+            make diffutils tar xz git python
             mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-meson mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-libass
             mingw-w64-ucrt-x86_64-libplacebo mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-libiconv
@@ -287,14 +288,14 @@ jobs:
           meson compile -C build && meson install -C build
       - name: Bundle with its libraries
         run: |
-          B=libmpv-lgpl-windows-x86_64
+          B=libmpv-lgpl-w64-x86_64
           mkdir -p $B
           cp prefix/bin/libmpv-2.dll $B/
           PATH=$PWD/prefix/bin:$PATH ldd $B/libmpv-2.dll | awk '{print $3}' | grep -Ei '/(ucrt64|prefix)/' | while read p; do cp "$p" $B/; done
           ls -la $B
       - name: Licences of everything bundled
         run: |
-          B=libmpv-lgpl-windows-x86_64
+          B=libmpv-lgpl-w64-x86_64
           python3 - "$B" <<'PY'
           import os, subprocess, sys
           B = sys.argv[1]
@@ -336,17 +337,17 @@ jobs:
           PY
       - name: Sources and licence texts
         run: |
-          B=libmpv-lgpl-windows-x86_64
+          B=libmpv-lgpl-w64-x86_64
           mkdir -p $B/LICENSES
           cp ffmpeg-$FFMPEG/COPYING.LGPLv2.1 $B/LICENSES/ffmpeg-COPYING.LGPLv2.1
           cp mpv-$MPV/LICENSE.LGPL $B/LICENSES/mpv-LICENSE.LGPL
           printf 'ffmpeg %s (without --enable-gpl), mpv %s (-Dgpl=false), other DLLs from MSYS2 UCRT64\nBuilt by https://github.com/%s/actions/runs/%s\n' \
             $FFMPEG $MPV "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > $B/SOURCES.txt
-          tar czf $B.tar.gz $B
+          tar cJf $B.tar.xz $B
       - uses: actions/upload-artifact@v4
         with:
-          name: libmpv-lgpl-windows-x86_64
-          path: libmpv-lgpl-windows-x86_64.tar.gz
+          name: libmpv-lgpl-w64-x86_64
+          path: libmpv-lgpl-w64-x86_64.tar.xz
 
   publish:
     needs: [macos, linux, windows]
@@ -364,4 +365,4 @@ jobs:
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --title "libmpv $MPV (LGPL)" \
               --notes "libmpv built without GPL parts for Commander's packages. Sources and licences are inside each archive."
-          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber out/*.tar.gz
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber out/*.tar.xz
