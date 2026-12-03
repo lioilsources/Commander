@@ -67,6 +67,26 @@ pub fn thumbnail(cache: &Path, path: &Path, max_side: u32) -> io::Result<Rgba> {
     Ok(t)
 }
 
+/// A video's first frame as a cached thumbnail (plan 8.4), when libmpv is there.
+pub fn video_thumbnail(cache: &Path, path: &Path, max_side: u32) -> io::Result<Rgba> {
+    let key = thumb_path(cache, path, max_side);
+    if let Some(k) = &key
+        && let Ok(img) = image::open(k)
+    {
+        let rgba = img.into_rgba8();
+        return Ok(Rgba { width: rgba.width(), height: rgba.height(), pixels: rgba.into_raw() });
+    }
+    let f = crate::media::first_frame(path).map_err(io::Error::other)?;
+    let img = image::RgbaImage::from_raw(f.width as u32, f.height as u32, f.rgba).ok_or_else(|| io::Error::other("frame size"))?;
+    let t = DynamicImage::ImageRgba8(img).thumbnail(max_side, max_side).into_rgba8();
+    let out = Rgba { width: t.width(), height: t.height(), pixels: t.into_raw() };
+    if let Some(k) = key {
+        let _ = std::fs::create_dir_all(cache);
+        let _ = image::save_buffer(&k, &out.pixels, out.width, out.height, image::ColorType::Rgba8);
+    }
+    Ok(out)
+}
+
 /// Hands a file to the system's default application (plan 8.1). Its window is not ours.
 pub fn open_in_system(path: &Path) -> io::Result<()> {
     open::that_detached(path)
@@ -113,6 +133,17 @@ mod tests {
         assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1);
         let t2 = thumbnail(&cache, &p, 320).unwrap();
         assert_eq!(t2.pixels, t.pixels);
+    }
+
+    #[test]
+    fn video_thumbnail_is_the_first_frame() {
+        if !crate::media::available() {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let src = Path::new("av://lavfi:testsrc2=size=1280x720:rate=30");
+        let t = video_thumbnail(&tmp.path().join("thumbs"), src, 320).unwrap();
+        assert_eq!((t.width, t.height), (320, 180));
     }
 
     #[test]

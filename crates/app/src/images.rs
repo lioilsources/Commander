@@ -1,7 +1,7 @@
 //! Decodes images for viewers and the gallery on worker threads and keeps recent textures
 //! (plan 8.3, 8.4). The UI asks every frame; an answer arrives a few frames later.
 
-use commander_platform::images::{Rgba, decode, thumbnail};
+use commander_platform::images::{Rgba, decode, thumbnail, video_thumbnail};
 use commander_ui::windows::{ImageSource, Img, THUMB_SIDE};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -23,6 +23,9 @@ pub struct Loader {
     tick: u64,
 }
 
+/// Videos get their first frame as a thumbnail (plan 8.4).
+const VIDEO: [&str; 12] = ["mp4", "mov", "mkv", "avi", "webm", "m4v", "wmv", "flv", "mpg", "mpeg", "3gp", "ts"];
+
 /// Textures kept before the least recently used ones go (two gallery pages and a few viewers).
 const KEEP: usize = 120;
 
@@ -40,7 +43,14 @@ impl Loader {
                 loop {
                     let Ok(key) = jobs.lock().map_err(|_| ()).and_then(|j| j.recv().map_err(|_| ())) else { return };
                     let (path, side) = &key;
-                    let r = if *side <= THUMB_SIDE { thumbnail(&cache, path, *side) } else { decode(path, *side) };
+                    let video = path.extension().is_some_and(|e| VIDEO.contains(&e.to_string_lossy().to_lowercase().as_str()));
+                    let r = if video {
+                        video_thumbnail(&cache, path, *side)
+                    } else if *side <= THUMB_SIDE {
+                        thumbnail(&cache, path, *side)
+                    } else {
+                        decode(path, *side)
+                    };
                     if done.send((key, r.map_err(|e| e.to_string()))).is_err() {
                         return;
                     }

@@ -574,7 +574,8 @@ fn gallery(s: &mut CommanderUi, ui: &mut egui::Ui, id: WinId, items: &[NodeId], 
         let pic = Rect::from_min_max(r.min, pos2(r.right(), r.bottom() - 22.0));
         let alive = s.model.fs.alive(n);
         if alive {
-            match shown_inside(&s.model, n).then(|| texture(s, ui.ctx(), n, THUMB_SIDE)).flatten() {
+            let thumb = shown_inside(&s.model, n) || commander_core::open::media_kind(&s.model, n) == Some(false);
+            match thumb.then(|| texture(s, ui.ctx(), n, THUMB_SIDE)).flatten() {
                 Some(Img::Ready(t)) => {
                     let sz = t.resolution_vec2();
                     let f = (pic.width() / sz.x).min(pic.height() / sz.y);

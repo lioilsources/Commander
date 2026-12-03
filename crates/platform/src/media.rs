@@ -422,6 +422,22 @@ fn run(api: &'static Api, shared: Arc<Shared>, src: String, muted: bool, ready: 
     }
 }
 
+/// The first frame of a video, for gallery tiles (plan 8.4). Waits at most a few seconds.
+pub fn first_frame(path: &Path) -> Result<Frame, String> {
+    let p = Player::open(&Player::path(path), true, Arc::new(|| {}))?;
+    let t = std::time::Instant::now();
+    while t.elapsed() < Duration::from_secs(5) {
+        if let Some(f) = p.take_frame() {
+            return Ok(f);
+        }
+        if p.state().failed {
+            return Err("cannot play".into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Err("no frame".into())
+}
+
 /// libmpv's version string, for the decisions record.
 pub fn version() -> Option<String> {
     let api = api()?;

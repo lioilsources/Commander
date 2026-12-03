@@ -99,7 +99,7 @@ Rozhodnutí: `docs/decisions/F5-windows.md`.
 - [x] pravidlo zvuku: nové okno nahlas, ostatní ztlumené
 - [x] S3 na M2: pět přehrávačů 1080p30, každý 30 fps
 - [ ] S3 na Windows a Linuxu, připnuté okno nad cizí aplikací na všech systémech
-- [ ] první snímek videa v dlaždici galerie
+- [x] první snímek videa v dlaždici galerie (mpv, v mezipaměti náhledů)
 - [ ] libmpv přibalený v balíčcích (F8)
 - [ ] dogfood: pět videí, mkv/mov/mp4/webm
 
