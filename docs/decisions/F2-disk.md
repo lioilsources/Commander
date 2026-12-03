@@ -12,10 +12,10 @@
 4. **Koš:** macOS přes `NSFileManager trashItemAtURL:resultingItemURL:` (kvůli výsledné cestě),
    Linux a Windows přes knihovnu `trash` (obnova přes `os_limited::list` a `restore_all`). Testy
    používají `FolderTrash`, nikdy uživatelův koš.
-5. **Pískoviště zůstává výchozí** i po pokynu pokračovat bez dogfoodu: bez přepínače aplikace
-   zapisuje jen do `~/CommanderTest`. `--no-sandbox` dává plný přístup, `--sandbox <složka>`
-   jiné pískoviště. Zbytek disku jde procházet, zápis mimo vrací „Zkušební režim: zapisovat jde
-   jen do složky CommanderTest." Obrácení výchozího chování je rozhodnutí pro Ol1na.
+5. **Pískoviště:** až do 3. 12. 2026 aplikace bez přepínače zapisovala jen do
+   `~/CommanderTest`. Ol1n pak rozhodl o plném přístupu jako výchozím. Zkušební režim zůstává
+   jako `--sandbox <složka>`: zbytek disku jde procházet, zápis mimo vrací „Zkušební režim:
+   zapisovat jde jen do zkušební složky."
 6. **Archivy na disku** (Zabal, Rozbal) jsou do F4 šedé s větou „Tohle přijde později."; Srovnat,
    Práva a Vlastník do F3 jako v F1.
 7. **Uložený stav** na disku ukládá cesty místo čísel položek (`node_paths`); po startu se cesty

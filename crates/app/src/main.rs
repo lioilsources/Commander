@@ -1,8 +1,7 @@
 //! Commander native app.
 //!
-//!   commander                         real disk; writes only inside ~/CommanderTest (plan 13)
-//!   commander --no-sandbox            real disk, full access
-//!   commander --sandbox <dir>         real disk, writes only inside <dir>
+//!   commander                         real disk, full access
+//!   commander --sandbox <dir>         real disk, writes only inside <dir> (test mode, plan 13)
 //!   commander --practice              practice files in memory (F1)
 //!   commander --lang en               language override
 //!   commander --data <dir>            keep the database somewhere else
@@ -438,12 +437,9 @@ fn main() -> eframe::Result {
                 eprintln!("commander: no home folder");
                 std::process::exit(1);
             };
-            // Until F2 dogfood the app writes only inside ~/CommanderTest (plan 13).
-            let sandbox = if flag("--no-sandbox") {
-                None
-            } else {
-                Some(arg("--sandbox").map(PathBuf::from).unwrap_or_else(|| home.join("CommanderTest")))
-            };
+            // Full access by default (Ol1n's decision, 2026-12-03); `--sandbox <dir>` keeps the test
+            // mode of plan 13 for trying things out.
+            let sandbox = arg("--sandbox").map(PathBuf::from);
             if let Some(sb) = &sandbox {
                 let _ = std::fs::create_dir_all(sb);
             }

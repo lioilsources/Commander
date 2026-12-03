@@ -316,8 +316,8 @@ err.network	The shared folder does not respond. Check the connection.
 err.too_long	The name is too long for this disk.
 err.other	Something went wrong.
 err.mac_access	Commander has no access to this folder. Allow it in System Settings › Privacy & Security › Full Disk Access.
-hint.sandbox	Test mode: you can only write into the CommanderTest folder.
-ui.sandbox	Test mode — writing only into the CommanderTest folder.
+hint.sandbox	Test mode: you can only write into the test folder.
+ui.sandbox	Test mode — writing only into the test folder.
 notice.conflicts.one	{n} same name
 notice.conflicts.other	{n} same names
 notice.names_changed.one	{n} name adjusted

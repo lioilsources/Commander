@@ -15,8 +15,8 @@ Stav: **staví se**. Hotové jsou fáze:
 - F4: Zabal a Rozbal;
 - první část F5: Otevři, prohlížeč obrázků a galerie.
 
-Na skutečném disku aplikace zatím zapisuje jen do složky `CommanderTest` v domovské složce
-(zkušební režim). Zadání je v
+Aplikace pracuje se skutečným diskem naplno. Zkušební režim, kdy smí zapisovat jen do jedné
+složky, zapne `--sandbox <složka>`. Zadání je v
 [`Prompts/01-COMMANDER_PLAN.md`](Prompts/01-COMMANDER_PLAN.md), postup v [`PROGRESS.md`](PROGRESS.md),
 rozhodnutí v [`docs/decisions/`](docs/decisions/). Návrhy obrazovek jsou na
 [olin.now/commander.html](https://olin.now/commander.html).
@@ -26,9 +26,9 @@ rozhodnutí v [`docs/decisions/`](docs/decisions/). Návrhy obrazovek jsou na
 Potřebuješ Rust (stable).
 
 ```
-cargo run --release -p commander-app                 # skutečný disk, zápis jen do ~/CommanderTest
+cargo run --release -p commander-app                 # skutečný disk
 cargo run --release -p commander-app -- --practice   # cvičné soubory v paměti
-cargo run --release -p commander-app -- --no-sandbox # skutečný disk bez omezení (opatrně)
+cargo run --release -p commander-app -- --sandbox ~/CommanderTest  # zápis jen do jedné složky
 cargo run --release -p commander-app -- --lang en    # anglicky
 cargo test --workspace                               # testy
 cargo xtask demo                                     # webové demo do dist/web

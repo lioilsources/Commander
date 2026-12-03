@@ -324,8 +324,8 @@ err.network	Sdílená složka neodpovídá. Zkontroluj připojení.
 err.too_long	Název je pro tenhle disk moc dlouhý.
 err.other	Něco se nepovedlo.
 err.mac_access	Do téhle složky nemá Commander přístup. Povol ho v Nastavení systému › Soukromí a zabezpečení › Úplný přístup k disku.
-hint.sandbox	Zkušební režim: zapisovat jde jen do složky CommanderTest.
-ui.sandbox	Zkušební režim — zapisuje se jen do složky CommanderTest.
+hint.sandbox	Zkušební režim: zapisovat jde jen do zkušební složky.
+ui.sandbox	Zkušební režim — zapisuje se jen do zkušební složky.
 notice.conflicts.one	{n} stejný název
 notice.conflicts.few	{n} stejné názvy
 notice.conflicts.many	{n} stejných názvů
