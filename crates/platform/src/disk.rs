@@ -268,6 +268,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn walk_hands_over_every_folder_and_stops_at_the_cap() {
+        let tmp = tempfile::tempdir().unwrap();
+        for i in 0..30 {
+            let d = tmp.path().join(format!("d{i}"));
+            std::fs::create_dir_all(&d).unwrap();
+            for j in 0..10 {
+                std::fs::write(d.join(format!("f{j}")), "x").unwrap();
+            }
+        }
+        let mut dirs = 0;
+        let mut last = 0;
+        walk_tree(tmp.path(), 1_000_000, |b, n| {
+            dirs += b.len();
+            last = n;
+            true
+        });
+        assert_eq!((dirs, last), (31, 300));
+        let mut seen = 0;
+        walk_tree(tmp.path(), 50, |_, n| {
+            seen = n;
+            true
+        });
+        assert!((50..60).contains(&seen), "{seen}");
+    }
+
+    #[test]
     fn share_names() {
         assert_eq!(share_name("//anna@nas/data", Path::new("/Volumes/data")), "data (nas)");
         assert_eq!(share_name("\\\\server\\Fotky", Path::new("Z:")), "Fotky (server)");
