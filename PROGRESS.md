@@ -93,8 +93,15 @@ Rozhodnutí: `docs/decisions/F4-archives.md`.
 
 Rozhodnutí: `docs/decisions/F5-windows.md`.
 
-## F6 — Video a zvuk
-- [ ] čeká na libmpv a měření S3 (Ol1nova rozhodnutí)
+## F6 — Video a zvuk (2026-12-03)
+- [x] libmpv načítaný za běhu; bez něj video a zvuk převezme systém
+- [x] okno videa a zvuku: přehrát/pauza, časová osa, hlasitost, ztlumit, připínáček, otevřít v systému, celá obrazovka
+- [x] pravidlo zvuku: nové okno nahlas, ostatní ztlumené
+- [x] S3 na M2: pět přehrávačů 1080p30, každý 30 fps
+- [ ] S3 na Windows a Linuxu, připnuté okno nad cizí aplikací na všech systémech
+- [ ] první snímek videa v dlaždici galerie
+- [ ] libmpv přibalený v balíčcích (F8)
+- [ ] dogfood: pět videí, mkv/mov/mp4/webm
 
 ## F7 — Sdílené složky
 - [ ] čeká na NAS a rozhodnutí S6

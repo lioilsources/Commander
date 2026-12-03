@@ -37,6 +37,13 @@ pub enum WinKind {
         page: usize,
         origin: Option<Origin>,
     },
+    /// Video or sound (plan 8.5). The newest one plays aloud, the others go quiet.
+    Media {
+        node: NodeId,
+        audio: bool,
+        muted: bool,
+        pinned: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -50,6 +57,7 @@ impl Win {
     pub fn image(&self) -> Option<NodeId> {
         match &self.kind {
             WinKind::Image { list, index } => list.get(*index).copied(),
+            WinKind::Media { node, .. } => Some(*node),
             _ => None,
         }
     }
@@ -58,14 +66,28 @@ impl Win {
         match self.kind {
             WinKind::Image { .. } => "image",
             WinKind::Gallery { .. } => "gallery",
+            WinKind::Media { audio: false, .. } => "video",
+            WinKind::Media { audio: true, .. } => "audio",
         }
     }
 }
 
-/// What Commander shows itself in F5. Video and sound follow in F6 (libmpv).
+/// An image Commander shows itself (plan 8.3); RAW goes to the system.
 pub fn shown_inside(m: &Model, n: NodeId) -> bool {
     let node = m.fs.node(n);
     kind_of(node) == Some(Kind::Images) && !node.ext().is_some_and(|e| RAW.contains(&e.as_str()))
+}
+
+/// Video (`Some(false)`) or sound (`Some(true)`) Commander plays itself when it can (plan 8.5).
+pub fn media_kind(m: &Model, n: NodeId) -> Option<bool> {
+    if m.media_off {
+        return None;
+    }
+    match kind_of(m.fs.node(n)) {
+        Some(Kind::Videos) => Some(false),
+        Some(Kind::Music) => Some(true),
+        _ => None,
+    }
 }
 
 impl Model {
@@ -96,7 +118,9 @@ impl Model {
         }
         // Arrows step through the images of the folder the image was opened in.
         for n in items {
-            if shown_inside(self, n) {
+            if let Some(audio) = media_kind(self, n) {
+                self.open_media(n, audio);
+            } else if shown_inside(self, n) {
                 let parent = self.fs.node(n).parent;
                 let list: Vec<NodeId> = match parent {
                     Some(d) => {
@@ -111,6 +135,28 @@ impl Model {
             } else {
                 self.open_in_system(n);
             }
+        }
+    }
+
+    /// The new window plays aloud; every other player goes quiet (plan 8.5).
+    fn open_media(&mut self, node: NodeId, audio: bool) {
+        for w in self.windows.iter_mut() {
+            if let WinKind::Media { muted, .. } = &mut w.kind {
+                *muted = true;
+            }
+        }
+        self.new_win(WinKind::Media { node, audio, muted: false, pinned: false });
+    }
+
+    pub(crate) fn win_mute(&mut self, id: WinId) {
+        if let Some(Win { kind: WinKind::Media { muted, .. }, .. }) = self.win_mut(id) {
+            *muted = !*muted;
+        }
+    }
+
+    pub(crate) fn win_pin(&mut self, id: WinId) {
+        if let Some(Win { kind: WinKind::Media { pinned, .. }, .. }) = self.win_mut(id) {
+            *pinned = !*pinned;
         }
     }
 
@@ -130,6 +176,7 @@ impl Model {
                     *index = (*index as i64 + delta).rem_euclid(list.len() as i64) as usize;
                 }
             }
+            WinKind::Media { .. } => {}
             WinKind::Gallery { items, page, .. } => {
                 let pages = items.len().div_ceil(GALLERY_PAGE).max(1);
                 *page = (*page as i64 + delta).clamp(0, pages as i64 - 1) as usize;
@@ -144,7 +191,9 @@ impl Model {
             Some(WinKind::Gallery { items, .. }) => items.iter().copied().filter(|c| shown_inside(self, *c)).collect(),
             _ => vec![],
         };
-        if shown_inside(self, n) {
+        if let Some(audio) = media_kind(self, n) {
+            self.open_media(n, audio);
+        } else if shown_inside(self, n) {
             let index = list.iter().position(|c| *c == n).unwrap_or(0);
             let list = if list.is_empty() { vec![n] } else { list };
             self.new_win(WinKind::Image { list, index });
@@ -245,6 +294,29 @@ mod tests {
         m.apply(Intent::GallerySeparately { win: g, node: imgs[3] });
         assert_eq!(m.windows.len(), 2);
         assert!(matches!(&m.windows[1].kind, WinKind::Image { list, index: 3 } if list.len() == 23));
+    }
+
+    #[test]
+    fn the_newest_player_is_loud_the_others_quiet() {
+        let mut m = crate::practice_model(Lang::Cs);
+        let d = m.fs.create_dir(m.home, "Prehravani", 0).unwrap();
+        let v: Vec<NodeId> = (0..3).map(|i| m.fs.create_file(d, &format!("{i}.mp4"), 1, 0, None).unwrap()).collect();
+        let song = m.fs.create_file(d, "pisen.mp3", 1, 0, None).unwrap();
+        m.apply(Intent::Open { panel: PanelId::Left, items: v.clone() });
+        let muted: Vec<bool> = m.windows.iter().map(|w| matches!(w.kind, WinKind::Media { muted: true, .. })).collect();
+        assert_eq!(muted, vec![true, true, false]);
+        m.apply(Intent::Open { panel: PanelId::Left, items: vec![song] });
+        assert!(matches!(m.windows[3].kind, WinKind::Media { audio: true, muted: false, .. }));
+        assert!(matches!(m.windows[2].kind, WinKind::Media { muted: true, .. }));
+        let id = m.windows[2].id;
+        m.apply(Intent::WinMute { win: id });
+        m.apply(Intent::WinPin { win: id });
+        assert!(matches!(m.windows[2].kind, WinKind::Media { muted: false, pinned: true, .. }));
+        // Without libmpv videos go to the system.
+        m.media_off = true;
+        m.apply(Intent::CloseAllWindows);
+        m.apply(Intent::Open { panel: PanelId::Left, items: vec![v[0]] });
+        assert!(m.windows.is_empty());
     }
 
     #[test]
