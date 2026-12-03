@@ -91,10 +91,30 @@ fn candidates() -> Vec<String> {
     v
 }
 
+/// What loading tried and why each candidate failed (`commander --media-check`).
+static TRIED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The candidates tried and their errors, for diagnosing a package.
+pub fn tried() -> Vec<String> {
+    let _ = api();
+    TRIED.lock().map(|t| t.clone()).unwrap_or_default()
+}
+
 fn load() -> Option<Api> {
+    let note = |s: String| {
+        if let Ok(mut t) = TRIED.lock() {
+            t.push(s);
+        }
+    };
     for c in candidates() {
         // SAFETY: loading a library runs its initialisers; libmpv's are benign.
-        let Ok(lib) = (unsafe { libloading::Library::new(&c) }) else { continue };
+        let lib = match unsafe { libloading::Library::new(&c) } {
+            Ok(l) => l,
+            Err(e) => {
+                note(format!("{c}: {e}"));
+                continue;
+            }
+        };
         macro_rules! sym {
             ($name:literal) => {
                 // SAFETY: the signatures match libmpv's client.h and render.h (API 2.x).
