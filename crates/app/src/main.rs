@@ -372,6 +372,19 @@ fn local_offset() -> i64 {
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
+    // Packages check that their bundled libmpv loads (plan F8): prints its version and exits.
+    if args.iter().any(|a| a == "--media-check") {
+        match commander_platform::media::version() {
+            Some(v) => {
+                println!("libmpv: {v}");
+                return Ok(());
+            }
+            None => {
+                println!("libmpv: not found");
+                std::process::exit(1);
+            }
+        }
+    }
     let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let flag = |name: &str| args.iter().any(|a| a == name);
     let lang = arg("--lang").map(|l| Lang::from_code(&l)).unwrap_or_else(system_lang);

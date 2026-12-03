@@ -77,7 +77,7 @@ fn candidates() -> Vec<String> {
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        for n in ["libmpv.2.dylib", "../Frameworks/libmpv.2.dylib", "libmpv-2.dll", "mpv-2.dll", "libmpv.so.2"] {
+        for n in ["libmpv.2.dylib", "../Frameworks/libmpv.2.dylib", "libmpv-2.dll", "mpv-2.dll", "libmpv.so.2", "../lib/libmpv.so.2"] {
             v.push(dir.join(n).to_string_lossy().into_owned());
         }
     }
