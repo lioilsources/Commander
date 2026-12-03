@@ -361,7 +361,7 @@ ui.run	Spustit
 ui.yes_trash	Ano, do koše
 run.pack	Balím
 run.unpack	Rozbaluji
-hint.encrypted	Archiv je zaheslovaný. Hesla zatím rozbalovat neumím.
+hint.encrypted	Archiv je zaheslovaný.
 hint.broken_archive	Archiv je poškozený nebo ho neumím přečíst.
 hint.multipart	Archivy rozdělené na víc dílů rozbalovat neumím.
 hint.archive_too_many	Archiv má víc než 200 000 položek, ten rozbalovat nebudu.
@@ -395,3 +395,6 @@ notice.share_mounting	Připojuji {addr}… Heslo se případně zeptá systém.
 notice.share_added	Sdílená složka připojena: {name}
 notice.share_failed	Sdílenou složku se nepodařilo připojit: {detail}
 notice.flat_loading	Načteno {n}…
+ui.password_title	Archiv {name} je zaheslovaný. Napiš heslo:
+hint.wrong_password	Heslo nesedí. Zkus ho znovu.
+ui.unpack	Rozbalit

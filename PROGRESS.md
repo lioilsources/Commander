@@ -74,7 +74,7 @@ Rozhodnutí: `docs/decisions/F3-sync.md`.
 - [x] zrušení nenechá `.part` ani rozbalovací složku
 - [x] 50 000 souborů tam a zpět dává shodný strom (ZIP 13,6 s, TAR.GZ 18,9 s)
 - [ ] archiv 10 GB (měření)
-- [ ] heslo k šifrovaným archivům
+- [x] heslo k šifrovaným archivům (ZIP AES i ZipCrypto, 7Z), špatné heslo se zeptá znovu
 - [ ] dogfood
 
 Rozhodnutí: `docs/decisions/F4-archives.md`.

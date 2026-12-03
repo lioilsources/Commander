@@ -167,6 +167,8 @@ pub enum Sheet {
     Later,
     /// "Podrobnosti" of the last operation's failed items (plan 9.5).
     Errors,
+    /// An encrypted archive asks for its password (plan 6.12); `wrong` after a bad one.
+    Password { name: String, wrong: bool },
     /// Srovnat preview (plan 6.15): never runs without it. `second` is the extra confirmation
     /// for deleting more than 20 items or more than a tenth of the target.
     SyncPreview { src_dir: NodeId, dst: NodeId, settings: crate::settings::SyncSettings, plan: crate::sync::SyncPlan, second: bool },
@@ -262,6 +264,9 @@ pub struct Model {
     /// No libmpv: video and sound go to the system (plan 8.2).
     #[serde(skip)]
     pub media_off: bool,
+    /// The unpack waiting for a password.
+    #[serde(skip)]
+    pub(crate) pending_password: Option<crate::job::JobKind>,
     /// Shares added with "+ Sdílená složka", kept across starts (plan 10.3).
     #[serde(default)]
     pub extra_shares: Vec<crate::fs::Drive>,
@@ -274,6 +279,8 @@ pub struct JobMeta {
     pub undo_of: Option<usize>,
     pub from_basket: Option<BasketId>,
     pub refresh: Vec<std::path::PathBuf>,
+    /// An unpack, kept so it can run again with a password.
+    pub retry: Option<crate::job::JobKind>,
 }
 
 /// Rows of both panels for the current state; the UI asks for them many times per frame
@@ -349,6 +356,7 @@ impl Model {
             windows: vec![],
             next_win: 1,
             media_off: false,
+            pending_password: None,
             extra_shares: vec![],
         };
         for p in [PanelId::Left, PanelId::Right] {

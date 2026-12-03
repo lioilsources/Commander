@@ -585,6 +585,19 @@ impl<'a> Extractor<'a> {
 /// Unpacks one archive into `staging` (an empty private folder). The caller moves the result
 /// into place, which keeps a cancelled or refused archive from leaving anything behind.
 pub fn unpack(archive: &Path, kind: Kind, staging: &Path, offset: i64, free: Option<u64>, tick: Tick) -> Result<(Vec<Skipped>, u64), Stop> {
+    unpack_with(archive, kind, staging, offset, free, None, tick)
+}
+
+/// `unpack` with the password the person typed for an encrypted ZIP or 7Z (plan 6.12).
+pub fn unpack_with(
+    archive: &Path,
+    kind: Kind,
+    staging: &Path,
+    offset: i64,
+    free: Option<u64>,
+    password: Option<&str>,
+    tick: Tick,
+) -> Result<(Vec<Skipped>, u64), Stop> {
     let mut x = Extractor::new(staging, tick)?;
     let stem = |suffixes: &[&str]| {
         let n = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -592,8 +605,8 @@ pub fn unpack(archive: &Path, kind: Kind, staging: &Path, offset: i64, free: Opt
         suffixes.iter().find(|s| low.ends_with(*s)).map(|s| n[..n.len() - s.len()].to_string()).unwrap_or(format!("{n}.out"))
     };
     match kind {
-        Kind::Zip => unzip(archive, &mut x, offset, free)?,
-        Kind::SevenZ => un7z(archive, &mut x, free)?,
+        Kind::Zip => unzip(archive, &mut x, offset, free, password)?,
+        Kind::SevenZ => un7z(archive, &mut x, free, password)?,
         Kind::Tar => untar(BufReader::new(File::open(archive)?), &mut x)?,
         Kind::TarGz => untar(flate2::read::MultiGzDecoder::new(BufReader::new(File::open(archive)?)), &mut x)?,
         Kind::TarBz2 => untar(bzip2::read::MultiBzDecoder::new(BufReader::new(File::open(archive)?)), &mut x)?,
@@ -622,7 +635,7 @@ fn too_big(declared: u64, free: Option<u64>) -> Result<(), Stop> {
     if free.is_some_and(|f| declared > f) { Err(Stop::Refused(Msg::new("hint.archive_no_space"))) } else { Ok(()) }
 }
 
-fn unzip(archive: &Path, x: &mut Extractor, offset: i64, free: Option<u64>) -> Result<(), Stop> {
+fn unzip(archive: &Path, x: &mut Extractor, offset: i64, free: Option<u64>, password: Option<&str>) -> Result<(), Stop> {
     let mut z = zip::ZipArchive::new(BufReader::new(File::open(archive)?)).map_err(zip_err)?;
     if z.len() as u64 > MAX_ENTRIES {
         return Err(Stop::Refused(Msg::new("hint.archive_too_many")));
@@ -635,7 +648,15 @@ fn unzip(archive: &Path, x: &mut Extractor, offset: i64, free: Option<u64>) -> R
     }
     too_big(declared, free)?;
     for i in 0..z.len() {
-        let mut f = z.by_index(i).map_err(zip_err)?;
+        let encrypted = z.by_index_raw(i).map(|f| f.encrypted()).unwrap_or(false);
+        let mut f = match (encrypted, password) {
+            (false, _) => z.by_index(i).map_err(zip_err)?,
+            (true, None) => return Err(Stop::Refused(Msg::new("hint.encrypted"))),
+            (true, Some(pw)) => z.by_index_decrypt(i, pw.as_bytes()).map_err(|e| match e {
+                zip::result::ZipError::InvalidPassword => Stop::Refused(Msg::new("hint.wrong_password")),
+                other => zip_err(other),
+            })?,
+        };
         let name = f.name().map(|n| n.into_owned()).unwrap_or_default();
         let ext = f.extra_data_fields().find_map(|e| match e {
             zip::extra_fields::ExtraField::ExtendedTimestamp(t) => t.mod_time().map(|t| t as i64),
@@ -687,8 +708,11 @@ fn untar<R: Read>(r: R, x: &mut Extractor) -> Result<(), Stop> {
     Ok(())
 }
 
-fn un7z(archive: &Path, x: &mut Extractor, free: Option<u64>) -> Result<(), Stop> {
-    let mut r = sevenz_rust2::ArchiveReader::open(archive, sevenz_rust2::Password::empty()).map_err(sz_err)?;
+fn un7z(archive: &Path, x: &mut Extractor, free: Option<u64>, password: Option<&str>) -> Result<(), Stop> {
+    let pw = password.map(sevenz_rust2::Password::from).unwrap_or_else(sevenz_rust2::Password::empty);
+    let tried = password.is_some();
+    let sz = |e| sz_err(e, tried);
+    let mut r = sevenz_rust2::ArchiveReader::open(archive, pw).map_err(sz)?;
     let entries = r.archive().files.len() as u64;
     if entries > MAX_ENTRIES {
         return Err(Stop::Refused(Msg::new("hint.archive_too_many")));
@@ -709,16 +733,20 @@ fn un7z(archive: &Path, x: &mut Extractor, free: Option<u64>) -> Result<(), Stop
             }
         }
     })
-    .map_err(sz_err)?;
+    .map_err(sz)?;
     match stop {
         Some(s) => Err(s),
         None => Ok(()),
     }
 }
 
-fn sz_err(e: sevenz_rust2::Error) -> Stop {
+fn sz_err(e: sevenz_rust2::Error, tried: bool) -> Stop {
     let s = e.to_string();
-    if s.to_lowercase().contains("password") {
+    let pw = matches!(e, sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_))
+        || s.to_lowercase().contains("password");
+    if pw && tried {
+        Stop::Refused(Msg::new("hint.wrong_password"))
+    } else if pw {
         Stop::Refused(Msg::new("hint.encrypted"))
     } else {
         Stop::Refused(Msg::new("hint.broken_archive").a("detail", s))

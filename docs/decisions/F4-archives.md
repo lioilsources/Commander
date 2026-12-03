@@ -24,8 +24,9 @@
    jen na položku zapsanou dříve z téhož archivu. Na Windows se odkazy přeskakují. Zařízení
    a roury se nevytvářejí nikdy. Práva se berou jen do `0o777`, vlastník si vždy nechá čtení a
    zápis.
-7. **Heslo** k šifrovaným archivům zatím chybí: archiv se odmítne větou „Archiv je zaheslovaný".
-   Pole pro heslo z plánu 6.12 je otevřené.
+7. **Heslo** k šifrovanému ZIPu (AES i ZipCrypto) a 7Z se ptá list s polem pro heslo. Rozbalení se
+   pak spustí znovu s heslem. Špatné heslo vrátí větu a pole zůstane. Heslo žije jen v UI a v
+   běžící úloze (`#[serde(skip)]`), nikam se neukládá.
 8. **Vzorky škodlivých archivů** se generují v testu (`crates/platform/tests/archives/samples.rs`),
    aby byl každý bajt vidět ve zdrojáku. V repu tak nejsou binární soubory.
 9. **Měření (M2, release):** 50 000 souborů zabalit a rozbalit: ZIP 13,6 s, TAR.GZ 18,9 s; strom

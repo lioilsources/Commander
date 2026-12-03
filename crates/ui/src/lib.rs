@@ -181,6 +181,8 @@ pub enum Click {
     ClearCache,
     /// A web page in the browser: licences, new versions (plan F8; no automatic updates).
     Url(&'static str),
+    /// "Rozbalit" in the password sheet.
+    PasswordOk,
 }
 
 #[derive(Clone, Debug)]
@@ -296,6 +298,8 @@ pub struct CommanderUi {
     pub media: Option<Box<dyn windows::MediaSource>>,
     pub(crate) win_state: windows::WinStates,
     pub(crate) last_main: Option<Pos2>,
+    /// The archive password while it is typed; cleared when sent.
+    pub(crate) password_buf: String,
 }
 
 impl CommanderUi {
@@ -324,6 +328,7 @@ impl CommanderUi {
             media: None,
             win_state: HashMap::new(),
             last_main: None,
+            password_buf: String::new(),
         }
     }
 
@@ -421,6 +426,10 @@ impl CommanderUi {
             Click::CloseForm => self.form = None,
             Click::Settings(open) => self.settings_open = open,
             Click::Url(u) => ctx.open_url(egui::OpenUrl::new_tab(u)),
+            Click::PasswordOk => {
+                let password = std::mem::take(&mut self.password_buf);
+                self.apply(Intent::UnpackPassword { password });
+            }
             Click::Lang(l) => {
                 self.model.lang = l;
                 self.dirty = true;

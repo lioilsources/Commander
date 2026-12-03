@@ -214,8 +214,8 @@ pub fn run_job(job: &Job, trash: &dyn TrashBin, ctl: &Control, progress: &mut dy
         JobKind::Pack { items, base, out, format, compression, trash_originals, offset } => {
             r.pack(items, base, out, *format, *compression, *trash_originals, *offset)
         }
-        JobKind::Unpack { archives, out_dir, into, policy, trash_archive, offset } => {
-            r.unpack(archives, out_dir, *into, *policy, *trash_archive, *offset)
+        JobKind::Unpack { archives, out_dir, into, policy, trash_archive, offset, password } => {
+            r.unpack(archives, out_dir, *into, *policy, *trash_archive, *offset, password.as_deref())
         }
     }
     r.out
@@ -817,7 +817,17 @@ impl Run<'_> {
     }
 
     /// Rozbal (plan 6.12): each archive into a private staging folder first, then into place.
-    fn unpack(&mut self, archives: &[PathBuf], out_dir: &Path, into: UnpackInto, policy: OnConflict, trash_archive: bool, offset: i64) {
+    #[allow(clippy::too_many_arguments)]
+    fn unpack(
+        &mut self,
+        archives: &[PathBuf],
+        out_dir: &Path,
+        into: UnpackInto,
+        policy: OnConflict,
+        trash_archive: bool,
+        offset: i64,
+        password: Option<&str>,
+    ) {
         self.st.total_items = archives.len() as u64;
         for a in archives {
             if self.stopped() {
@@ -839,7 +849,7 @@ impl Run<'_> {
                     self.tick(false);
                     !self.stopped()
                 };
-                archive::unpack(a, kind, &staging, offset, free, &mut tick)
+                archive::unpack_with(a, kind, &staging, offset, free, password, &mut tick)
             };
             let (skipped, renamed) = match res {
                 Ok(x) => x,
