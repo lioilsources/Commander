@@ -100,7 +100,7 @@ Rozhodnutí: `docs/decisions/F5-windows.md`.
 - [x] S3 na M2: pět přehrávačů 1080p30, každý 30 fps
 - [ ] S3 na Windows a Linuxu, připnuté okno nad cizí aplikací na všech systémech
 - [x] první snímek videa v dlaždici galerie (mpv, v mezipaměti náhledů)
-- [ ] libmpv přibalený v balíčcích (F8)
+- [x] libmpv přibalený v balíčcích (LGPL build, F8)
 - [ ] dogfood: pět videí, mkv/mov/mp4/webm
 
 ## F7 — Sdílené složky (2026-12-03)
@@ -118,5 +118,6 @@ Rozhodnutí: `docs/decisions/F5-windows.md`.
 - [x] `release.yml` na tag `v*`, podpis a notarizace jen s tajemstvími
 - [x] ikona aplikace, `THIRD-PARTY-LICENSES.md` s kontrolou GPL v CI, odkazy na licence a nové verze v nastavení
 - [ ] podpis a notarizace macOS (tajemství Developer ID)
-- [ ] podepsaný instalátor Windows, libmpv v balíčku (F6)
+- [x] LGPL libmpv v balíčcích (`libmpv.yml`, kontrola licencí, `--media-check`)
+- [ ] podepsaný instalátor Windows
 - [ ] čistý počítač každého systému

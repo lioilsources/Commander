@@ -34,5 +34,20 @@
 9. **Dlaždice videa v galerii** ukazuje první snímek: krátký ztlumený přehrávač mpv ho vykreslí,
    uloží se mezi náhledy (`thumbs/`) a přes něj je trojúhelník přehrávání. Bez libmpv zůstane
    ikona.
-10. **Balíčky zatím libmpv nepřibalují.** macOS potřebuje `brew install mpv`, Linux balík `libmpv2`.
-    Přibalení (dylibbundler pro macOS, `libmpv-2.dll` pro Windows) patří k F8.
+10. **Balíčky přibalují libmpv bez GPL částí** (rozhodnutí 3. 12. 2026):
+    - **Sestavení:** `.github/workflows/libmpv.yml` postaví ffmpeg bez `--enable-gpl` a mpv
+      s `-Dgpl=false` (macOS arm64, Linux x86_64 a aarch64, Windows x86_64).
+    - **Závislosti:** knihovny, které libmpv potřebuje, se sesbírají.
+      - macOS: přes dylibbundler.
+      - Linux: přes záznamy NEEDED, bez systémových knihoven (libc, GL, X, ALSA/Pulse).
+      - Windows: přes ldd v MSYS2.
+    - **Kontrola licencí:** licence každé přibalené knihovny se ověří a knihovna jen pod GPL
+      sestavení zastaví. Výjimky, kde balík uvádí GPL kvůli nástrojům a ne kvůli knihovně, jsou
+      vyjmenované se zdůvodněním (libintl, fribidi, lcms2, běhové knihovny GCC s výjimkou).
+    - **Archiv:** výsledek je na předvydání `libmpv-lgpl-0.42.0`. V každém archivu je `LIBRARIES.md`
+      (knihovna, původ, licence), `SOURCES.txt` a texty licencí.
+    - **Vydání:** `release.yml` archiv stáhne a `xtask package` ho dá do `Contents/Frameworks`
+      (macOS), vedle programu (Windows) a do `usr/lib` (AppImage). Balíček pak ověří, že se libmpv
+      načte (`commander --media-check`).
+    - **LGPL:** libmpv se načítá dynamicky a jde vyměnit za jiný build (`COMMANDER_LIBMPV`).
+    - **Intel Mac:** knihovna je jen pro arm64. Na Intel Macu se video předá systému.

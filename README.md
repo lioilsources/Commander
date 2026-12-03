@@ -45,6 +45,9 @@ balíček a přiloží ho k vydání na GitHubu:
 - Windows: zip;
 - Linux: AppImage pro x86_64 a aarch64.
 
+Balíčky obsahují libmpv bez GPL částí. Sestaví ho `.github/workflows/libmpv.yml`, které
+zkontroluje licence všech přibalených knihoven a výsledek uloží do předvydání `libmpv-lgpl-…`.
+
 Podpis a notarizace pro macOS proběhnou, jen když repo má tajemství `MACOS_CERT_P12`,
 `MACOS_CERT_PASSWORD`, `MACOS_SIGN_IDENTITY`, `NOTARY_KEY`, `NOTARY_KEY_ID` a `NOTARY_ISSUER`.
 

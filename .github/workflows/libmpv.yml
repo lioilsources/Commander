@@ -61,6 +61,11 @@ jobs:
           import json, os, subprocess, sys, glob
           B = "libmpv-lgpl-macos-arm64"
           own = {"libmpv", "libavcodec", "libavformat", "libavutil", "libavfilter", "libswscale", "libswresample", "libavdevice", "libpostproc"}
+          # Homebrew states one licence per formula, tools included; these are the libraries' own.
+          library_licence = {
+              "fribidi": "LGPL-2.1-or-later (the GPL part is the fribidi tool)",
+              "gettext": "LGPL-2.1-or-later for libintl (GPL-3.0 covers the gettext tools)",
+          }
           bad, rows = [], []
           for f in sorted(os.listdir(B)):
               base = f.split(".")[0]
@@ -73,8 +78,15 @@ jobs:
               if formula:
                   info = json.loads(subprocess.check_output(["brew", "info", "--json=v2", formula]))
                   lic = (info["formulae"] or [{}])[0].get("license") or "unknown"
-              alts = [a.strip(" ()") for a in lic.split(" or ")] if " or " in lic else [lic]
-              ok = any(("GPL" not in a or "LGPL" in a) and a != "unknown" for a in alts)
+              if formula in library_licence:
+                  rows.append((f, formula, library_licence[formula]))
+                  continue
+              # "A OR B": one acceptable choice is enough; "A AND B": every part must be acceptable.
+              def fine(part):
+                  part = part.strip(" ()")
+                  return part != "unknown" and ("GPL" not in part or part.startswith("LGPL"))
+              alts = [a for a in lic.replace(" or ", " OR ").split(" OR ")]
+              ok = any(all(fine(p) for p in a.replace(" and ", " AND ").split(" AND ")) for a in alts)
               rows.append((f, formula or "?", lic))
               if not ok:
                   bad.append((f, formula, lic))
