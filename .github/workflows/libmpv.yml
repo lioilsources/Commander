@@ -43,7 +43,7 @@ jobs:
           cd mpv-$MPV
           PKG_CONFIG_PATH=$P/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig meson setup build --prefix=$P --buildtype=release \
             -Dauto_features=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
-            -Dlibplacebo=enabled -Dcoreaudio=enabled -Diconv=enabled -Dzlib=enabled
+            -Dcoreaudio=enabled -Diconv=enabled -Dzlib=enabled
           grep -q "GPL.*false\|gpl.*false" build/meson-logs/meson-log.txt || true
           meson compile -C build && meson install -C build
       - name: Bundle with its libraries
@@ -144,7 +144,7 @@ jobs:
           cd mpv-$MPV
           PKG_CONFIG_PATH=$P/lib/pkgconfig meson setup build --prefix=$P --libdir=lib --buildtype=release \
             -Dauto_features=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
-            -Dlibplacebo=enabled -Dalsa=enabled -Dpulse=enabled -Diconv=enabled -Dzlib=enabled
+            -Dalsa=enabled -Dpulse=enabled -Diconv=enabled -Dzlib=enabled
           meson compile -C build && meson install -C build
       - name: Bundle with its libraries
         run: |
@@ -242,7 +242,7 @@ jobs:
           cd mpv-$MPV
           PKG_CONFIG_PATH=$P/lib/pkgconfig:/ucrt64/lib/pkgconfig meson setup build --prefix=$P --buildtype=release \
             -Dauto_features=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
-            -Dlibplacebo=enabled -Dwasapi=enabled -Diconv=enabled -Dzlib=enabled
+            -Dwasapi=enabled -Diconv=enabled -Dzlib=enabled
           meson compile -C build && meson install -C build
       - name: Bundle with its libraries
         run: |
