@@ -31,7 +31,8 @@
 
    Zvukový soubor má okno 420 × 120 bez obrazu.
 8. **Titulky** nechávají výchozí chování mpv (vložené a soubor stejného jména vedle videa).
-9. **Dlaždice videa v galerii** zatím ukazuje ikonu s trojúhelníkem přehrávání, ne první snímek.
-   První snímek přes mpv (`screenshot-raw`) je otevřený.
+9. **Dlaždice videa v galerii** ukazuje první snímek: krátký ztlumený přehrávač mpv ho vykreslí,
+   uloží se mezi náhledy (`thumbs/`) a přes něj je trojúhelník přehrávání. Bez libmpv zůstane
+   ikona.
 10. **Balíčky zatím libmpv nepřibalují.** macOS potřebuje `brew install mpv`, Linux balík `libmpv2`.
     Přibalení (dylibbundler pro macOS, `libmpv-2.dll` pro Windows) patří k F8.
