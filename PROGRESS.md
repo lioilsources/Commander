@@ -109,7 +109,7 @@ Rozhodnutí: `docs/decisions/F5-windows.md`.
 - [x] „+ Sdílená složka": `mount volume` (macOS), `gio mount` (Linux), `\\server\složka` (Windows)
 - [x] koš `.commander-kos` v kořeni sdílené složky se Zpět, souhrn to říká
 - [ ] Windows: přihlášení vlastním heslem (`WNetAddConnection2`, klíčenka)
-- [ ] pozastavení operace při výpadku spojení
+- [x] výpadek spojení pozastaví kopírování („Čekám na spojení…“) a po návratu pokračuje
 - [ ] dogfood: fotky na NAS, video z NAS, vypnout Wi-Fi uprostřed kopírování
 
 ## F8 — Balení a vydání (rozpracováno 2026-12-02)

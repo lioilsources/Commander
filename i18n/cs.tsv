@@ -398,3 +398,4 @@ notice.flat_loading	Načteno {n}…
 ui.password_title	Archiv {name} je zaheslovaný. Napiš heslo:
 hint.wrong_password	Heslo nesedí. Zkus ho znovu.
 ui.unpack	Rozbalit
+run.waiting_connection	Čekám na spojení se sdílenou složkou

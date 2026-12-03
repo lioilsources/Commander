@@ -261,6 +261,23 @@ fn parent_made(rel: &str, made: &std::collections::HashSet<String>) -> bool {
     rel.rfind('/').is_some_and(|i| made.contains(&rel[..i]))
 }
 
+/// Errors that mean the share went away, not that this file is bad.
+fn lost_connection(e: &io::Error) -> bool {
+    use io::ErrorKind as K;
+    matches!(
+        e.kind(),
+        K::NotConnected
+            | K::TimedOut
+            | K::HostUnreachable
+            | K::NetworkUnreachable
+            | K::NetworkDown
+            | K::ConnectionReset
+            | K::ConnectionAborted
+            | K::BrokenPipe
+            | K::StaleNetworkFileHandle
+    ) || matches!(e.raw_os_error(), Some(57) | Some(64) | Some(65) | Some(70))
+}
+
 fn same_name_ignoring_case(a: &Path, b: &Path) -> bool {
     a.parent() == b.parent()
         && a.file_name().map(|x| x.to_string_lossy().to_lowercase()) == b.file_name().map(|x| x.to_string_lossy().to_lowercase())
@@ -482,7 +499,58 @@ impl Run<'_> {
         self.copy_file(src, dst, meta)
     }
 
+    /// Copies one file; a dropped connection to a share pauses with a sentence and goes on when
+    /// it is back (plan 10.3) instead of failing every remaining item.
     fn copy_file(&mut self, src: &Path, dst: &Path, meta: &std::fs::Metadata) -> bool {
+        let start_bytes = self.st.done_bytes;
+        loop {
+            match self.copy_file_once(src, dst, meta) {
+                Err(e) if lost_connection(&e) => {
+                    self.st.done_bytes = start_bytes;
+                    if !self.wait_for_connection(src, dst) {
+                        self.st.done_items += 1;
+                        self.fail(src, &e);
+                        return false;
+                    }
+                }
+                Err(e) => {
+                    self.st.done_items += 1;
+                    self.tick(false);
+                    self.fail(src, &e);
+                    return false;
+                }
+                Ok(done) => {
+                    self.st.done_items += 1;
+                    self.tick(false);
+                    return done;
+                }
+            }
+        }
+    }
+
+    /// Waits until source and target folders answer again, or the person cancels.
+    fn wait_for_connection(&mut self, src: &Path, dst: &Path) -> bool {
+        let verb = std::mem::replace(&mut self.st.verb, Msg::new("run.waiting_connection"));
+        self.st.paused = true;
+        self.tick(true);
+        let back = loop {
+            if self.ctl.cancel.load(Ordering::SeqCst) {
+                self.out.cancelled = true;
+                break false;
+            }
+            let reachable = |p: &Path| p.parent().is_some_and(|d| std::fs::read_dir(d).is_ok());
+            if reachable(src) && reachable(dst) {
+                break true;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        };
+        self.st.verb = verb;
+        self.st.paused = false;
+        self.tick(true);
+        back
+    }
+
+    fn copy_file_once(&mut self, src: &Path, dst: &Path, meta: &std::fs::Metadata) -> io::Result<bool> {
         let name = dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let part = dst.with_file_name(format!(".{name}.part"));
         let r = (|| -> io::Result<bool> {
@@ -512,20 +580,10 @@ impl Run<'_> {
             std::fs::rename(&part, dst)?;
             Ok(true)
         })();
-        self.st.done_items += 1;
-        self.tick(false);
-        match r {
-            Ok(true) => true,
-            Ok(false) => {
-                let _ = std::fs::remove_file(&part);
-                false
-            }
-            Err(e) => {
-                let _ = std::fs::remove_file(&part);
-                self.fail(src, &e);
-                false
-            }
+        if !matches!(r, Ok(true)) {
+            let _ = std::fs::remove_file(&part);
         }
+        r
     }
 
     fn undo(&mut self, steps: &[DiskUndo]) {
@@ -964,4 +1022,18 @@ fn volume_name(p: &Path) -> String {
 fn set_mtime(p: &Path, meta: &std::fs::Metadata) -> io::Result<()> {
     let t = meta.modified()?;
     std::fs::set_times(p, std::fs::FileTimes::new().set_modified(t))
+}
+
+#[cfg(test)]
+mod outage_tests {
+    use super::lost_connection;
+    use std::io;
+
+    #[test]
+    fn a_dropped_share_is_told_apart_from_a_bad_file() {
+        assert!(lost_connection(&io::Error::from(io::ErrorKind::TimedOut)));
+        assert!(lost_connection(&io::Error::from(io::ErrorKind::NotConnected)));
+        assert!(!lost_connection(&io::Error::from(io::ErrorKind::PermissionDenied)));
+        assert!(!lost_connection(&io::Error::from(io::ErrorKind::NotFound)));
+    }
 }
