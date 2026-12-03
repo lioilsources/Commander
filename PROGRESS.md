@@ -46,7 +46,7 @@ Dogfood F1 (Ol1n): viz plán 14, F1.
 - [x] koš se Zpět (macOS NSFileManager, Linux a Windows `trash`)
 - [x] sledování složek (`notify`), domovská složka a disky (`sysinfo`), skryté položky
 - [x] chyby lidskou řečí (9.5) a Podrobnosti
-- [x] pískoviště `~/CommanderTest`, `--no-sandbox`, `--sandbox`
+- [x] plný přístup jako výchozí (rozhodnutí 2026-12-03); zkušební režim přes `--sandbox <složka>`
 - [x] vlastnostní test operací a Zpět nad dočasnou složkou (M2)
 - [x] totéž na Windows a Linuxu (CI, PR #2)
 - [x] kopie 10 000 souborů a 20 GB, zrušení a vrácení (měření, `tests/big.rs`)
