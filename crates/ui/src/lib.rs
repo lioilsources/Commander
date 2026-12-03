@@ -89,6 +89,11 @@ impl ActionId {
     ];
     pub const MORE: [ActionId; 2] = [ActionId::Perms, ActionId::Owner];
 
+    /// Under "Více": Windows has no owner to change (plan 6.16).
+    pub fn more() -> &'static [ActionId] {
+        if cfg!(windows) { &Self::MORE[..1] } else { &Self::MORE }
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             ActionId::Copy => "action.copy",

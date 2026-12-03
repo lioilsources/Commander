@@ -61,7 +61,7 @@ Rozhodnutí: `docs/decisions/F2-disk.md`.
 - [x] náhled 2 × 20 000 souborů pod 10 s (0,14 s na M2)
 - [x] Práva a Vlastník na disku jako úlohy se Zpět, pojistky systémových kořenů
 - [ ] povýšení přes `pkexec` a `osascript` (vynecháno, platí věta o správci)
-- [ ] Windows: formulář Práv jen s „Jen pro čtení"
+- [x] Windows: formulář Práv jen s „Jen pro čtení", Vlastník se nezobrazuje
 - [ ] dogfood
 
 Rozhodnutí: `docs/decisions/F3-sync.md`.
