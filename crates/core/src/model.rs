@@ -155,12 +155,14 @@ pub enum Editing {
     Name { panel: PanelId, node: NodeId, text: String, journal: Option<usize>, error: Option<Msg> },
     /// "+ Přidat složku" path field in a places column.
     FavPath { side: PanelId, text: String, error: Option<Msg> },
+    /// "+ Sdílená složka": the share's address (plan 10.3).
+    ShareAddr { side: PanelId, text: String, error: Option<Msg> },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Sheet {
     /// Trash summary over 50 items or with folders (plan 6.13).
-    TrashConfirm { panel: PanelId, items: Vec<NodeId>, files: u64, dirs: u64, bytes: u64 },
+    TrashConfirm { panel: PanelId, items: Vec<NodeId>, files: u64, dirs: u64, bytes: u64, share: bool },
     /// Placeholder for later phases ("+ Sdílená složka" until F7).
     Later,
     /// "Podrobnosti" of the last operation's failed items (plan 9.5).
@@ -260,6 +262,9 @@ pub struct Model {
     /// No libmpv: video and sound go to the system (plan 8.2).
     #[serde(skip)]
     pub media_off: bool,
+    /// Shares added with "+ Sdílená složka", kept across starts (plan 10.3).
+    #[serde(default)]
+    pub extra_shares: Vec<crate::fs::Drive>,
 }
 
 /// What the model remembers about a job until it is done.
@@ -344,6 +349,7 @@ impl Model {
             windows: vec![],
             next_win: 1,
             media_off: false,
+            extra_shares: vec![],
         };
         for p in [PanelId::Left, PanelId::Right] {
             let t = m.folder_tab(home, home);

@@ -98,3 +98,69 @@ impl TrashBin for FolderTrash {
         std::fs::rename(from, &t.original)
     }
 }
+
+/// The system trash, except on shares: there items go to `.commander-kos` in the share's root
+/// (plan 6.13, 10.3), because a network volume has no system trash to put back from.
+pub struct RoutedTrash {
+    pub system: Box<dyn TrashBin>,
+    pub shares: std::sync::RwLock<Vec<PathBuf>>,
+}
+
+impl RoutedTrash {
+    pub fn new(system: Box<dyn TrashBin>) -> RoutedTrash {
+        RoutedTrash { system, shares: std::sync::RwLock::new(vec![]) }
+    }
+
+    pub fn set_shares(&self, roots: Vec<PathBuf>) {
+        if let Ok(mut s) = self.shares.write() {
+            *s = roots;
+        }
+    }
+
+    /// The share root `p` lies in, if any.
+    pub fn share_of(&self, p: &Path) -> Option<PathBuf> {
+        self.shares.read().ok()?.iter().filter(|r| p.starts_with(r)).max_by_key(|r| r.components().count()).cloned()
+    }
+}
+
+/// Name of the trash folder on shares.
+pub const SHARE_TRASH: &str = ".commander-kos";
+
+impl TrashBin for RoutedTrash {
+    fn trash(&self, p: &Path) -> io::Result<TrashTicket> {
+        match self.share_of(p) {
+            Some(root) => FolderTrash { dir: root.join(SHARE_TRASH) }.trash(p),
+            None => self.system.trash(p),
+        }
+    }
+
+    fn restore(&self, t: &TrashTicket) -> io::Result<()> {
+        let in_share = t.trashed.as_ref().is_some_and(|x| x.components().any(|c| c.as_os_str() == SHARE_TRASH));
+        if in_share { FolderTrash { dir: PathBuf::new() }.restore(t) } else { self.system.restore(t) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shares_get_their_own_trash_and_undo_works() {
+        let tmp = tempfile::tempdir().unwrap();
+        let share = tmp.path().join("share");
+        let local = tmp.path().join("local");
+        std::fs::create_dir_all(&share).unwrap();
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::write(share.join("a.txt"), "a").unwrap();
+        std::fs::write(local.join("b.txt"), "b").unwrap();
+        let t = RoutedTrash::new(Box::new(FolderTrash { dir: tmp.path().join("system-trash") }));
+        t.set_shares(vec![share.clone()]);
+        let ta = t.trash(&share.join("a.txt")).unwrap();
+        let tb = t.trash(&local.join("b.txt")).unwrap();
+        assert!(ta.trashed.as_ref().unwrap().starts_with(share.join(SHARE_TRASH)));
+        assert!(tb.trashed.as_ref().unwrap().starts_with(tmp.path().join("system-trash")));
+        t.restore(&ta).unwrap();
+        t.restore(&tb).unwrap();
+        assert!(share.join("a.txt").exists() && local.join("b.txt").exists());
+    }
+}

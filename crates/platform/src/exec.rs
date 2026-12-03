@@ -944,9 +944,9 @@ fn copy_link(_src: &Path, _dst: &Path) -> io::Result<()> {
 fn volume_name(p: &Path) -> String {
     crate::disk::drives()
         .into_iter()
-        .filter(|(_, mp)| p.starts_with(mp))
-        .max_by_key(|(_, mp)| mp.components().count())
-        .map(|(n, _)| n)
+        .filter(|d| p.starts_with(&d.path))
+        .max_by_key(|d| d.path.components().count())
+        .map(|d| d.name)
         .unwrap_or_else(|| render(Lang::Cs, &Msg::new("place.home")))
 }
 

@@ -101,10 +101,13 @@ impl Model {
             Intent::Unpack { panel, archives, settings } => self.unpack(panel, archives, settings),
             Intent::Trash { panel, items } => {
                 let dirs = items.iter().filter(|n| self.fs.node(**n).is_dir()).count() as u64;
-                if items.len() > 50 || dirs > 0 {
+                // A share has no system trash: the summary always says where things go (6.13).
+                let share = items.iter().any(|n| self.fs.root_kind(*n) == Some(crate::fs::RootKind::Share));
+                if items.len() > 50 || dirs > 0 || (share && self.fs.is_local()) {
                     let files = items.iter().map(|n| self.fs.count_files(*n)).sum::<u64>();
                     let bytes = self.marked_size(&items);
-                    self.sheet = Some(Sheet::TrashConfirm { panel, items, files, dirs, bytes });
+                    let share = share && self.fs.is_local();
+                    self.sheet = Some(Sheet::TrashConfirm { panel, items, files, dirs, bytes, share });
                 } else {
                     self.trash_now(items);
                 }
@@ -179,7 +182,9 @@ impl Model {
             }
             Intent::OpenFavPath { side } => self.editing = Some(Editing::FavPath { side, text: String::new(), error: None }),
             Intent::SetEditText { text } => match &mut self.editing {
-                Some(Editing::Name { text: t, error, .. }) | Some(Editing::FavPath { text: t, error, .. }) => {
+                Some(Editing::Name { text: t, error, .. })
+                | Some(Editing::FavPath { text: t, error, .. })
+                | Some(Editing::ShareAddr { text: t, error, .. }) => {
                     *t = text;
                     *error = None;
                 }
@@ -187,7 +192,11 @@ impl Model {
             },
             Intent::CommitEdit => self.commit_edit(),
             Intent::CancelEdit => self.editing = None,
-            Intent::AddShare => self.sheet = Some(Sheet::Later),
+            Intent::AddShare { side } if self.fs.is_local() => {
+                self.editing = Some(Editing::ShareAddr { side, text: String::new(), error: None })
+            }
+            Intent::AddShare { .. } => self.sheet = Some(Sheet::Later),
+            Intent::ShareResult(r) => self.share_result(r),
             Intent::SelectTab { panel, index } => {
                 let pn = self.panel_mut(panel);
                 if index < pn.tabs.len() {
@@ -569,6 +578,19 @@ impl Model {
                 let _ = panel;
                 self.editing = None;
             }
+            Some(Editing::ShareAddr { text, side, .. }) => match share_url(&text) {
+                Some(url) => {
+                    let _ = side;
+                    self.editing = None;
+                    self.notice = Some(Msg::new("notice.share_mounting").a("addr", url.clone()));
+                    self.actions.push(crate::job::Action::MountShare(url));
+                }
+                None => {
+                    if let Some(Editing::ShareAddr { error, .. }) = &mut self.editing {
+                        *error = Some(Msg::new("hint.share_addr"));
+                    }
+                }
+            },
             Some(Editing::FavPath { text, side, .. }) => match self.resolve_path(&text) {
                 Some(d) => {
                     if !self.favourites.contains(&d) && d != self.home {
@@ -912,5 +934,66 @@ pub fn archive_name(m: &Model, panel: PanelId, items: &[NodeId], s: &PackSetting
     match out {
         Some(d) => m.fs.unique_name(d, &format!("{base}{ext}"), false),
         None => format!("{base}{ext}"),
+    }
+}
+
+/// `\\server\share`, `smb://server/share` or `server/share` -> `smb://server/share`
+/// (plan 10.3). None when there is no server and share.
+pub fn share_url(text: &str) -> Option<String> {
+    let t = text.trim().replace('\\', "/");
+    let t = t.strip_prefix("smb://").unwrap_or(&t).trim_start_matches('/');
+    let (server, share) = t.split_once('/')?;
+    let share = share.trim_end_matches('/');
+    if server.is_empty() || share.is_empty() || server.contains(' ') {
+        return None;
+    }
+    Some(format!("smb://{server}/{share}"))
+}
+
+impl Model {
+    pub(crate) fn share_result(&mut self, r: Result<crate::fs::Drive, Msg>) {
+        match r {
+            Ok(d) => {
+                self.notice = Some(Msg::new("notice.share_added").a("name", d.name.clone()));
+                // Remembered: a Windows `\\server\share` or a gvfs share is not a mount of its own.
+                if !self.extra_shares.iter().any(|u| u.path == d.path) {
+                    self.extra_shares.push(d.clone());
+                }
+                if !self.fs.roots.iter().any(|r| r.path.as_deref() == Some(&*d.path.to_string_lossy())) {
+                    self.fs.add_disk_root(&d.name, crate::fs::RootKind::Share, &d.path);
+                }
+            }
+            Err(m) => self.notice = Some(m),
+        }
+    }
+}
+
+#[cfg(test)]
+mod share_tests {
+    use super::share_url;
+
+    #[test]
+    fn share_addresses() {
+        assert_eq!(share_url("smb://nas/data").as_deref(), Some("smb://nas/data"));
+        assert_eq!(share_url("\\\\nas\\data\\").as_deref(), Some("smb://nas/data"));
+        assert_eq!(share_url("nas/fotky").as_deref(), Some("smb://nas/fotky"));
+        assert_eq!(share_url("nas"), None);
+        assert_eq!(share_url("smb:///pool"), None);
+    }
+
+    #[test]
+    fn an_added_share_stays_under_network() {
+        use crate::fs::Drive;
+        use crate::grammar::Intent;
+        let mut m = crate::Model::new_local(std::path::Path::new("/h"), &[], None, crate::sample::clock(), crate::Lang::Cs);
+        let d = Drive { name: "data (nas)".into(), path: "/Volumes/data".into(), network: true };
+        m.apply(Intent::ShareResult(Ok(d.clone())));
+        assert_eq!(m.shares().len(), 1);
+        // The next look at the disks (the share is not a mount of its own) keeps it.
+        m.apply(Intent::SetDisks(vec![]));
+        assert_eq!(m.shares().len(), 1);
+        m.apply(Intent::SetDisks(vec![d]));
+        assert_eq!(m.shares().len(), 1, "no duplicate");
+        assert_eq!(m.share_roots(), vec![std::path::PathBuf::from("/Volumes/data")]);
     }
 }

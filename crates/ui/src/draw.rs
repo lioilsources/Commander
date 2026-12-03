@@ -160,10 +160,15 @@ fn places(s: &mut CommanderUi, ui: &mut egui::Ui, p: &Painter, r: Rect, side: Pa
         place_item(s, p, ir, d, Icon::Share, active_root == Some(d), side);
         y += 30.0;
     }
+    // "+ Sdílená složka" or the address field (plan 10.3).
+    if matches!(&s.model.editing, Some(Editing::ShareAddr { side: sd, .. }) if *sd == side) {
+        path_field(s, ui, p, Rect::from_min_size(pos2(x, y), vec2(w, 0.0)), side);
+        return;
+    }
     let ar = Rect::from_min_size(pos2(x, y + 2.0), vec2(w, 26.0));
     dashed(p, ar);
     txt(p, ar.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, &s.t("ui.add_share"), font(SMALL), Color32::from_rgb(0, 0x3C, 0x3C));
-    s.click(ar, Click::I(Intent::AddShare));
+    s.click(ar, Click::I(Intent::AddShare { side }));
 }
 
 fn dashed(p: &Painter, r: Rect) {
@@ -209,14 +214,15 @@ fn place_item(s: &mut CommanderUi, p: &Painter, r: Rect, node: NodeId, ic: Icon,
 }
 
 fn path_field(s: &mut CommanderUi, ui: &mut egui::Ui, p: &Painter, at: Rect, side: PanelId) -> f32 {
-    let err = match &s.model.editing {
-        Some(Editing::FavPath { error, .. }) => error.clone(),
-        _ => None,
+    let (err, label) = match &s.model.editing {
+        Some(Editing::FavPath { error, .. }) => (error.clone(), "ui.path_label"),
+        Some(Editing::ShareAddr { error, .. }) => (error.clone(), "ui.share_label"),
+        _ => (None, "ui.path_label"),
     };
     let h = if err.is_some() { 120.0 } else { 92.0 };
     let r = Rect::from_min_size(at.min, vec2(at.width(), h));
     p.rect_filled(r, 6.0, GREY);
-    txt(p, r.left_top() + vec2(6.0, 5.0), Align2::LEFT_TOP, &s.t("ui.path_label"), bold(SMALL), BLACK);
+    txt(p, r.left_top() + vec2(6.0, 5.0), Align2::LEFT_TOP, &s.t(label), bold(SMALL), BLACK);
     let fr = Rect::from_min_size(r.left_top() + vec2(6.0, 26.0), vec2(r.width() - 12.0, 24.0));
     text_edit(s, ui, fr, Id::unique(("favpath", side as u8)));
     let by = r.top() + 56.0;
@@ -897,12 +903,15 @@ pub(crate) fn sheets(s: &mut CommanderUi, ctx: &egui::Context, main: Rect) {
     }
     let Some(sheet) = s.model.sheet.clone() else { return };
     match sheet {
-        Sheet::TrashConfirm { files, dirs, bytes, .. } => {
-            let (p, r) = modal(s, ctx, main, vec2(520.0, 170.0));
-            let text = s.r(&Msg::new("ui.trash_confirm")
+        Sheet::TrashConfirm { files, dirs, bytes, share, .. } => {
+            let (p, r) = modal(s, ctx, main, vec2(520.0, if share { 200.0 } else { 170.0 }));
+            let mut text = s.r(&Msg::new("ui.trash_confirm")
                 .m("files", Msg::new("count.files").n(files))
                 .m("dirs", Msg::new("count.dirs").n(dirs))
                 .a("size", format::size(s.model.lang, bytes)));
+            if share {
+                text = format!("{text} {}", s.t("ui.trash_share"));
+            }
             let g = p.layout(text, font(18.0), BLACK, r.width() - 48.0);
             p.galley(r.left_top() + vec2(24.0, 24.0), g, BLACK);
             let ok = Rect::from_min_size(pos2(r.right() - 150.0, r.bottom() - 58.0), vec2(126.0, 36.0));

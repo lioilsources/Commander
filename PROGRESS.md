@@ -103,8 +103,14 @@ Rozhodnutí: `docs/decisions/F5-windows.md`.
 - [ ] libmpv přibalený v balíčcích (F8)
 - [ ] dogfood: pět videí, mkv/mov/mp4/webm
 
-## F7 — Sdílené složky
-- [ ] čeká na NAS a rozhodnutí S6
+## F7 — Sdílené složky (2026-12-03)
+- [x] S6: připojení systémem (záložní cesta z plánu), změřeno jen čtením na NASu
+- [x] připojené sdílené složky v části SÍŤ (macOS `mount`, Linux `/proc/self/mounts`)
+- [x] „+ Sdílená složka": `mount volume` (macOS), `gio mount` (Linux), `\\server\složka` (Windows)
+- [x] koš `.commander-kos` v kořeni sdílené složky se Zpět, souhrn to říká
+- [ ] Windows: přihlášení vlastním heslem (`WNetAddConnection2`, klíčenka)
+- [ ] pozastavení operace při výpadku spojení
+- [ ] dogfood: fotky na NAS, video z NAS, vypnout Wi-Fi uprostřed kopírování
 
 ## F8 — Balení a vydání (rozpracováno 2026-12-02)
 - [x] `cargo xtask package`: DMG s univerzální binárkou (ověřeno na M2), zip pro Windows, AppImage x86_64 a aarch64

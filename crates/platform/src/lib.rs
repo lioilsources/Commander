@@ -14,6 +14,8 @@ pub mod images;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod media;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod shares;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod trash;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod watch;

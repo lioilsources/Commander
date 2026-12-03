@@ -20,9 +20,9 @@ use commander_core::settings::SyncSettings;
 use commander_core::sync::SyncPlan;
 use commander_core::text::{Lang, Msg};
 use commander_platform::attrs::{accounts, sync_entries};
-use commander_platform::disk::{drives, home_dir, list_dir, list_err_msg, list_tree};
+use commander_platform::disk::{drives, home_dir, list_dir, list_err_msg};
 use commander_platform::exec::{ExecEvent, Executor};
-use commander_platform::trash::SystemTrash;
+use commander_platform::trash::{RoutedTrash, SystemTrash};
 use commander_platform::watch::Watch;
 use commander_ui::{CommanderUi, Prefs, scenes};
 use std::collections::BTreeSet;
@@ -38,6 +38,12 @@ struct Disk {
     last_drives: Instant,
     /// Srovnat previews computed on their own threads (two tree walks; plan 6.15).
     plans: Vec<std::sync::mpsc::Receiver<Result<SyncPlan, Msg>>>,
+    /// Flat views loading on their own threads: batches of folders and the files so far.
+    trees: Vec<std::sync::mpsc::Receiver<(Vec<commander_platform::disk::Listed>, usize, bool)>>,
+    /// Shares being mounted by the system (plan 10.3).
+    mounts: Vec<std::sync::mpsc::Receiver<Result<commander_core::fs::Drive, Msg>>>,
+    /// Shares trash into `.commander-kos` (plan 10.3); kept in step with the places column.
+    trash: Arc<RoutedTrash>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -93,9 +99,19 @@ impl App {
                         self.ui.model.apply(Intent::Listed { path, entries: r });
                     }
                     Action::List { path, recursive: true } => {
-                        for (p, r) in list_tree(&path, commander_core::model::FLAT_CAP) {
-                            self.ui.model.apply(Intent::Listed { path: p, entries: r.map_err(|e| list_err_msg(&e)) });
-                        }
+                        // Progressive (plan F2, F0 S4): the walk runs on its own thread.
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let wake = disk.wake.clone();
+                        std::thread::spawn(move || {
+                            commander_platform::disk::walk_tree(&path, commander_core::model::FLAT_CAP, |b, n| {
+                                let ok = tx.send((b, n, false)).is_ok();
+                                wake();
+                                ok
+                            });
+                            let _ = tx.send((vec![], 0, true));
+                            wake();
+                        });
+                        disk.trees.push(rx);
                     }
                     Action::PlanSync { src, dst, items, settings } => {
                         let (tx, rx) = std::sync::mpsc::channel();
@@ -105,6 +121,16 @@ impl App {
                             wake();
                         });
                         disk.plans.push(rx);
+                    }
+                    Action::MountShare(url) => {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let wake = disk.wake.clone();
+                        std::thread::spawn(move || {
+                            let r = commander_platform::shares::mount(&url).map_err(|e| Msg::new("notice.share_failed").a("detail", e));
+                            let _ = tx.send(r);
+                            wake();
+                        });
+                        disk.mounts.push(rx);
                     }
                     Action::OpenSystem(p) => {
                         if let Err(e) = commander_platform::images::open_in_system(&p) {
@@ -130,6 +156,52 @@ impl App {
         for r in planned {
             self.ui.model.apply(Intent::SyncPlanned(r));
         }
+        // At most a few hundred folders per frame, so the window stays responsive.
+        let mut budget = 400usize;
+        let mut done_trees = vec![];
+        for (i, rx) in disk.trees.iter().enumerate() {
+            while budget > 0 {
+                match rx.try_recv() {
+                    Ok((batch, files, finished)) => {
+                        budget = budget.saturating_sub(batch.len().max(1));
+                        for (p, r) in batch {
+                            self.ui.model.apply(Intent::Listed { path: p, entries: r.map_err(|e| list_err_msg(&e)) });
+                        }
+                        if finished {
+                            done_trees.push(i);
+                            self.ui.model.apply(Intent::Notice(Msg::new("ui.ready")));
+                            break;
+                        }
+                        let n = commander_core::format::count(self.ui.model.lang, files as u64);
+                        self.ui.model.apply(Intent::Notice(Msg::new("notice.flat_loading").a("n", n)));
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(_) => {
+                        done_trees.push(i);
+                        break;
+                    }
+                }
+            }
+        }
+        for i in done_trees.into_iter().rev() {
+            disk.trees.remove(i);
+        }
+        if !disk.trees.is_empty() && budget == 0 {
+            (disk.wake)();
+        }
+        let mut mounted = vec![];
+        disk.mounts.retain(|rx| match rx.try_recv() {
+            Ok(r) => {
+                mounted.push(r);
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            Err(_) => false,
+        });
+        for r in mounted {
+            self.ui.apply(Intent::ShareResult(r));
+            disk.trash.set_shares(self.ui.model.share_roots());
+        }
         while let Ok(ev) = disk.exec.events.try_recv() {
             match ev {
                 ExecEvent::Progress(st) => self.ui.model.apply(Intent::JobProgress(st)),
@@ -144,6 +216,7 @@ impl App {
         if disk.last_drives.elapsed() > Duration::from_secs(3) {
             disk.last_drives = Instant::now();
             self.ui.model.apply(Intent::SetDisks(drives()));
+            disk.trash.set_shares(self.ui.model.share_roots());
         }
         // Watch the folders on screen (plan 10.2; a flat view refreshes on demand).
         let mut dirs = BTreeSet::new();
@@ -165,13 +238,20 @@ impl eframe::App for App {
         if self.disk.is_none() && self.ui.model.fs.is_local() {
             let c = ctx.clone();
             let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || c.request_repaint());
+            let trash = Arc::new(RoutedTrash::new(Box::new(SystemTrash)));
             self.disk = Some(Disk {
-                exec: Executor::spawn(Arc::new(SystemTrash), wake.clone()),
+                exec: Executor::spawn(trash.clone(), wake.clone()),
+                trash,
                 watch: Watch::new(wake.clone()),
                 last_drives: Instant::now(),
                 plans: vec![],
+                mounts: vec![],
+                trees: vec![],
                 wake,
             });
+            if let Some(d) = &self.disk {
+                d.trash.set_shares(self.ui.model.share_roots());
+            }
             self.ui.model.apply(Intent::SetAccounts(accounts()));
             let cache = self.thumbs.clone().unwrap_or_else(|| std::env::temp_dir().join("commander-thumbs"));
             let c2 = ctx.clone();
@@ -304,7 +384,7 @@ fn main() -> eframe::Result {
         let local_scene = (scene == "local").then(|| arg("--sandbox").map(PathBuf::from)).flatten().map(|sb| {
             let home = sb.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| sb.clone());
             let mut ui = CommanderUi::new(
-                Model::new_local(&home, &[], Some(&sb), real_clock(), shot_lang),
+                Model::new_local(&home, &drives(), Some(&sb), real_clock(), shot_lang),
                 Prefs { tour_done: true, ..Default::default() },
             );
             ui.frozen = false;
@@ -362,6 +442,8 @@ fn main() -> eframe::Result {
         };
         if local {
             model.clock = real_clock();
+            // Disks and shares at once, not after the first three seconds.
+            model.apply(Intent::SetDisks(drives()));
         }
         if arg("--lang").is_some() {
             model.lang = lang;

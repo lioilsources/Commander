@@ -219,7 +219,9 @@ pub enum Intent {
     },
     CommitEdit,
     CancelEdit,
-    AddShare,
+    AddShare {
+        side: PanelId,
+    },
     SelectTab {
         panel: PanelId,
         index: usize,
@@ -269,6 +271,8 @@ pub enum Intent {
     /// The Srovnat preview the host computed for `Model::pending_sync`.
     SyncPlanned(Result<crate::sync::SyncPlan, Msg>),
     SetAccounts(crate::model::Accounts),
+    /// The system mounted a share, or said why not (plan 10.3).
+    ShareResult(Result<crate::fs::Drive, Msg>),
     // ---------------- windows (plan 8)
     CloseWindow {
         win: crate::open::WinId,
@@ -317,7 +321,7 @@ pub enum Intent {
     CancelJob,
     ShowErrors,
     /// Drives come and go by themselves (plan 4.3, 10.2).
-    SetDisks(Vec<(String, std::path::PathBuf)>),
+    SetDisks(Vec<crate::fs::Drive>),
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -26,6 +26,8 @@ pub enum Action {
     },
     /// Hand a file to the system's default application (plan 8.1).
     OpenSystem(PathBuf),
+    /// Ask the system to mount a share (`smb://server/share`); it asks for the password itself.
+    MountShare(String),
     Run(Job),
     Pause,
     Resume,
