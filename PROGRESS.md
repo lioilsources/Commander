@@ -49,7 +49,7 @@ Dogfood F1 (Ol1n): viz plán 14, F1.
 - [x] pískoviště `~/CommanderTest`, `--no-sandbox`, `--sandbox`
 - [x] vlastnostní test operací a Zpět nad dočasnou složkou (M2)
 - [x] totéž na Windows a Linuxu (CI, PR #2)
-- [ ] kopie 10 000 souborů a 20 GB, zrušení a vrácení (měření)
+- [x] kopie 10 000 souborů a 20 GB, zrušení a vrácení (měření, `tests/big.rs`)
 - [x] průběžné načítání Naplocho (vlastní vlákno, „Načteno 48 210…“)
 
 Rozhodnutí: `docs/decisions/F2-disk.md`.
@@ -73,7 +73,7 @@ Rozhodnutí: `docs/decisions/F3-sync.md`.
 - [x] nový archiv a rozbalené položky jsou po dokončení označené; Zpět i s volbami koše
 - [x] zrušení nenechá `.part` ani rozbalovací složku
 - [x] 50 000 souborů tam a zpět dává shodný strom (ZIP 13,6 s, TAR.GZ 18,9 s)
-- [ ] archiv 10 GB (měření)
+- [x] archiv 10 GB: zabalit, rozbalit, zrušit v půlce bez zbytků (měření, `tests/big.rs`)
 - [x] heslo k šifrovaným archivům (ZIP AES i ZipCrypto, 7Z), špatné heslo se zeptá znovu
 - [ ] dogfood
 

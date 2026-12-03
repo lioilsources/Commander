@@ -278,6 +278,9 @@ fn lost_connection(e: &io::Error) -> bool {
     ) || matches!(e.raw_os_error(), Some(57) | Some(64) | Some(65) | Some(70))
 }
 
+/// Files from this size on are flushed to disk before the rename (plan 9.3).
+const SYNC_FROM: u64 = 8 << 20;
+
 fn same_name_ignoring_case(a: &Path, b: &Path) -> bool {
     a.parent() == b.parent()
         && a.file_name().map(|x| x.to_string_lossy().to_lowercase()) == b.file_name().map(|x| x.to_string_lossy().to_lowercase())
@@ -573,7 +576,11 @@ impl Run<'_> {
                     self.st.done_bytes += n as u64;
                     self.tick(false);
                 }
-                o.sync_all()?;
+                // Flushing every small file to the platter made 10 000 small files take minutes on a
+                // spinning disk; large files are flushed so a crash never leaves a short one.
+                if meta.len() >= SYNC_FROM {
+                    o.sync_all()?;
+                }
             }
             let _ = std::fs::set_permissions(&part, meta.permissions());
             set_mtime(&part, meta)?;

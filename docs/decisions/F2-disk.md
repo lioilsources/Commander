@@ -32,3 +32,17 @@ složek, nahrazení přes koš, přesun, koš, nová složka s pojmenováním, p
 
 Neověřeno (patří dogfoodu F2): kopie 10 000 souborů a souboru 20 GB, vytažení USB disku, plný disk,
 Windows a Linux.
+
+## Měření velkých kopií (2026-12-03, M2, externí točivý disk HFS+, `crates/platform/tests/big.rs`)
+
+| Co | Výsledek |
+|---|---|
+| kopie 10 000 malých souborů | 26 s (předtím 693 s) |
+| kopie souboru 20 GiB | 661 s, 31 MiB/s; čtení i zápis na stejném disku, samotný zápis zdroje 67 MiB/s |
+| Zpět po kopii 20 GiB | kopie jde do koše |
+| zrušení v půlce | po 355 s, nezůstane `.part` ani cíl |
+
+**Zrychlení malých souborů:** `fsync` se dělá jen u souborů od 8 MiB (`SYNC_FROM`). Po každém
+malém souboru srážel kopii 10 000 souborů na točivém disku na 11 minut. Velké soubory se dál
+zapisují na disk před přejmenováním z `.part`, takže pád nezanechá zkrácený soubor pod plným
+jménem. U malých to systém dopíše sám během vteřin.
