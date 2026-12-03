@@ -386,3 +386,4 @@ notice.flat_loading	Loaded {n}…
 ui.password_title	The archive {name} has a password. Type it:
 hint.wrong_password	That password does not fit. Try again.
 ui.unpack	Unpack
+run.waiting_connection	Waiting for the connection to the share

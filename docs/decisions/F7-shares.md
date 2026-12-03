@@ -28,8 +28,13 @@
 5. **Koš na sdílené složce** je skrytá složka `.commander-kos` v jejím kořeni (`RoutedTrash`).
    Lístek nese cestu v koši, takže Zpět položku vrátí. Souhrn před mazáním vždy řekne, kam
    položky jdou.
-6. **Výpadek spojení** řeší systém (znovupřipojení). Běžící operace skončí s chybou položek
-   podle 9.5 a jde zopakovat. Pozastavení s větou ani samostatné znovupřipojení Commander zatím
-   nedělá.
+6. **Výpadek spojení:**
+   - znovu se připojuje systém;
+   - kopírování souboru, které selže kvůli spojení (časový limit, přerušené či zastaralé spojení
+     se sdílenou složkou), se pozastaví s větou „Čekám na spojení se sdílenou složkou";
+   - každé 2 s ověří, že zdroj i cíl zase odpovídají, pak soubor zkopíruje znovu od začátku
+     přes `.part`;
+   - Zrušit funguje i během čekání;
+   - jiné chyby (práva, chybějící soubor) zůstávají chybami položek podle 9.5.
 7. **Sledování složek** na sdílené složce `notify` spolehlivě nedostává. Panel se obnoví po
    každé operaci Commanderu; změny od jiných se ukážou po vstupu do složky.
