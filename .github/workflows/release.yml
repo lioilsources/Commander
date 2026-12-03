@@ -20,14 +20,18 @@ jobs:
         include:
           - os: macos-latest
             targets: aarch64-apple-darwin,x86_64-apple-darwin
+            libmpv: macos-arm64
           - os: windows-latest
             targets: ""
+            libmpv: windows-x86_64
           - os: ubuntu-latest
             targets: ""
             appimagetool: x86_64
+            libmpv: linux-x86_64
           - os: ubuntu-24.04-arm
             targets: ""
             appimagetool: aarch64
+            libmpv: linux-aarch64
     runs-on: ${{ matrix.os }}
     env:
       MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
@@ -64,7 +68,23 @@ jobs:
             echo "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
             echo "NOTARY_KEY_PATH=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
           fi
+      - name: LGPL libmpv for the package (built by libmpv.yml)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download libmpv-lgpl-0.42.0 -R "$GITHUB_REPOSITORY" -p "libmpv-lgpl-${{ matrix.libmpv }}.tar.gz" -D libmpv-dl
+          tar xzf libmpv-dl/*.tar.gz -C libmpv-dl
+          echo "COMMANDER_LIBMPV_BUNDLE=$PWD/libmpv-dl/libmpv-lgpl-${{ matrix.libmpv }}" >> "$GITHUB_ENV"
       - run: cargo xtask package dist
+      - name: The bundled libmpv loads
+        shell: bash
+        run: |
+          case "${{ runner.os }}" in
+            macOS) dist/Commander.app/Contents/MacOS/Commander --media-check ;;
+            Linux) dist/Commander.AppDir/usr/bin/commander --media-check ;;
+            Windows) dist/commander-v*-windows-x86_64/Commander.exe --media-check ;;
+          esac
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:

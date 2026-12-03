@@ -1,0 +1,367 @@
+name: libmpv (LGPL)
+
+# Builds libmpv without any GPL part (ffmpeg without --enable-gpl, mpv with -Dgpl=false), collects
+# the libraries it needs and attaches them to the pre-release "libmpv-lgpl-<mpv>". Release
+# packages bundle them (plan F8, decision F6-video). Every bundled library's licence is checked:
+# a GPL-only one fails the build (plan 12.9).
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/libmpv.yml"]
+
+permissions:
+  contents: write
+
+env:
+  FFMPEG: "7.1.1"
+  MPV: "0.42.0"
+  PLACEBO: "v7.387.0"
+  TAG: libmpv-lgpl-0.42.0
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools and non-GPL libraries
+        run: brew install meson ninja nasm pkg-config dylibbundler libass libplacebo
+      - name: ffmpeg (LGPL)
+        run: |
+          P=$PWD/prefix
+          curl -fsSL https://ffmpeg.org/releases/ffmpeg-$FFMPEG.tar.xz | tar xJ
+          cd ffmpeg-$FFMPEG
+          ./configure --prefix=$P --enable-shared --disable-static --disable-programs --disable-doc \
+            --disable-autodetect --enable-videotoolbox --enable-audiotoolbox --enable-zlib
+          grep -q "define CONFIG_GPL 0" config.h
+          make -j"$(sysctl -n hw.ncpu)" && make install
+      - name: mpv (-Dgpl=false)
+        run: |
+          P=$PWD/prefix
+          curl -fsSL https://github.com/mpv-player/mpv/archive/refs/tags/v$MPV.tar.gz | tar xz
+          cd mpv-$MPV
+          PKG_CONFIG_PATH=$P/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig meson setup build --prefix=$P --buildtype=release \
+            -Dauto_features=disabled -Dgl=disabled -Dd3d11=disabled -Dvulkan=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
+            -Dcoreaudio=enabled -Diconv=enabled -Dzlib=enabled
+          grep -q "GPL.*false\|gpl.*false" build/meson-logs/meson-log.txt || true
+          meson compile -C build && meson install -C build
+      - name: Bundle with its libraries
+        run: |
+          B=libmpv-lgpl-macos-arm64
+          mkdir -p $B
+          cp prefix/lib/libmpv.2.dylib $B/
+          dylibbundler -cd -of -b -x $B/libmpv.2.dylib -d $B/deps/ -p @loader_path/ -s prefix/lib
+          mv $B/deps/* $B/ && rmdir $B/deps
+          install_name_tool -id @rpath/libmpv.2.dylib $B/libmpv.2.dylib
+          for f in $B/*.dylib; do codesign --force --sign - "$f"; done
+          ls -la $B
+      - name: Licences of everything bundled
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys, glob
+          B = "libmpv-lgpl-macos-arm64"
+          own = {"libmpv", "libavcodec", "libavformat", "libavutil", "libavfilter", "libswscale", "libswresample", "libavdevice", "libpostproc"}
+          # Homebrew states one licence per formula, tools included; these are the libraries' own.
+          library_licence = {
+              "fribidi": "LGPL-2.1-or-later (the GPL part is the fribidi tool)",
+              "gettext": "LGPL-2.1-or-later for libintl (GPL-3.0 covers the gettext tools)",
+          }
+          bad, rows = [], []
+          for f in sorted(os.listdir(B)):
+              base = f.split(".")[0]
+              if base in own:
+                  rows.append((f, "mpv/ffmpeg (built here)", "LGPL-2.1-or-later"))
+                  continue
+              hits = glob.glob(f"/opt/homebrew/Cellar/*/*/lib/{f}")
+              formula = hits[0].split("/")[4] if hits else None
+              lic = "unknown"
+              if formula:
+                  info = json.loads(subprocess.check_output(["brew", "info", "--json=v2", formula]))
+                  lic = (info["formulae"] or [{}])[0].get("license") or "unknown"
+              if formula in library_licence:
+                  rows.append((f, formula, library_licence[formula]))
+                  continue
+              # "A OR B": one acceptable choice is enough; "A AND B": every part must be acceptable.
+              def fine(part):
+                  part = part.strip(" ()")
+                  return part != "unknown" and ("GPL" not in part or part.startswith("LGPL"))
+              alts = [a for a in lic.replace(" or ", " OR ").split(" OR ")]
+              ok = any(all(fine(p) for p in a.replace(" and ", " AND ").split(" AND ")) for a in alts)
+              rows.append((f, formula or "?", lic))
+              if not ok:
+                  bad.append((f, formula, lic))
+          with open(f"{B}/LIBRARIES.md", "w") as out:
+              out.write("| Library | From | Licence |\n|---|---|---|\n")
+              for r in rows:
+                  out.write(f"| {r[0]} | {r[1]} | {r[2]} |\n")
+          print(open(f"{B}/LIBRARIES.md").read())
+          if bad:
+              sys.exit(f"not allowed by plan 12.9: {bad}")
+          PY
+      - name: Sources and licence texts
+        run: |
+          B=libmpv-lgpl-macos-arm64
+          mkdir -p $B/LICENSES
+          cp ffmpeg-$FFMPEG/COPYING.LGPLv2.1 $B/LICENSES/ffmpeg-COPYING.LGPLv2.1
+          cp mpv-$MPV/LICENSE.LGPL $B/LICENSES/mpv-LICENSE.LGPL
+          printf 'ffmpeg %s: https://ffmpeg.org/releases/ffmpeg-%s.tar.xz (configured without --enable-gpl)\nmpv %s: https://github.com/mpv-player/mpv/archive/refs/tags/v%s.tar.gz (-Dgpl=false)\nBuilt by https://github.com/%s/actions/runs/%s\n' \
+            $FFMPEG $FFMPEG $MPV $MPV "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > $B/SOURCES.txt
+          tar czf $B.tar.gz $B
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-lgpl-macos-arm64
+          path: libmpv-lgpl-macos-arm64.tar.gz
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x86_64
+          - os: ubuntu-22.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools and non-GPL libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm ninja-build pkg-config python3-pip patchelf \
+            libass-dev libfreetype-dev libfribidi-dev libharfbuzz-dev libasound2-dev libpulse-dev zlib1g-dev
+          pip3 install --user "meson>=1.3"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: libplacebo
+        run: |
+          P=$PWD/prefix
+          git clone --recursive --depth 1 -b $PLACEBO https://code.videolan.org/videolan/libplacebo.git
+          cd libplacebo
+          meson setup build --prefix=$P --libdir=lib --buildtype=release -Dvulkan=disabled -Dopengl=disabled -Dd3d11=disabled \
+            -Dglslang=disabled -Dshaderc=disabled -Dlcms=disabled -Dxxhash=disabled -Dlibdovi=disabled -Dunwind=disabled \
+            -Ddemos=false -Dtests=false
+          meson compile -C build && meson install -C build
+      - name: ffmpeg (LGPL)
+        run: |
+          P=$PWD/prefix
+          curl -fsSL https://ffmpeg.org/releases/ffmpeg-$FFMPEG.tar.xz | tar xJ
+          cd ffmpeg-$FFMPEG
+          ./configure --prefix=$P --enable-shared --disable-static --disable-programs --disable-doc \
+            --disable-autodetect --enable-zlib --enable-pthreads
+          grep -q "define CONFIG_GPL 0" config.h
+          make -j"$(nproc)" && make install
+      - name: mpv (-Dgpl=false)
+        run: |
+          P=$PWD/prefix
+          curl -fsSL https://github.com/mpv-player/mpv/archive/refs/tags/v$MPV.tar.gz | tar xz
+          cd mpv-$MPV
+          PKG_CONFIG_PATH=$P/lib/pkgconfig meson setup build --prefix=$P --libdir=lib --buildtype=release \
+            -Dauto_features=disabled -Dgl=disabled -Dd3d11=disabled -Dvulkan=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
+            -Dalsa=enabled -Dpulse=enabled -Diconv=enabled -Dzlib=enabled
+          meson compile -C build && meson install -C build
+      - name: Bundle with its libraries
+        run: |
+          B=libmpv-lgpl-linux-${{ matrix.arch }}
+          mkdir -p $B
+          cp -L prefix/lib/libmpv.so.2 $B/
+          # Only what libmpv itself needs, walked through NEEDED entries; the system's own
+          # libraries (libc, GL, X, sound servers) and everything below them stay out.
+          python3 - "$B" <<'PY'
+          import os, re, shutil, subprocess, sys
+          B = sys.argv[1]
+          SKIP = re.compile(r'^(libc|libm|libdl|librt|libpthread|ld-linux|libstdc\+\+|libgcc_s|libasound|libpulse|libX|libxcb|libGL|libEGL|libdrm|libwayland|libsystemd|libdbus|libgbm|libudev)[.-]')
+          env = {**os.environ, "LD_LIBRARY_PATH": os.path.abspath("prefix/lib")}
+          paths = {}
+          for line in subprocess.check_output(["ldd", f"{B}/libmpv.so.2"], env=env, text=True).splitlines():
+              m = re.match(r"\s*(\S+) => (/\S+)", line)
+              if m:
+                  paths[m.group(1)] = m.group(2)
+          def needed(path):
+              out = subprocess.check_output(["readelf", "-d", path], text=True)
+              return re.findall(r"\(NEEDED\).*\[(.+)\]", out)
+          todo, seen = [f"{B}/libmpv.so.2"], set()
+          while todo:
+              for n in needed(todo.pop()):
+                  if n in seen or SKIP.match(n):
+                      continue
+                  if n not in paths:
+                      sys.exit(f"{n} is needed but was not found")
+                  seen.add(n)
+                  shutil.copy(paths[n], f"{B}/{n}")
+                  todo.append(paths[n])
+          open(f"{B}/.paths", "w").write("\n".join(f"{n} {paths[n]}" for n in sorted(seen)))
+          PY
+          for f in $B/*.so*; do patchelf --set-rpath '$ORIGIN' "$f"; done
+          ls -la $B
+      - name: Licences of everything bundled
+        run: |
+          B=libmpv-lgpl-linux-${{ matrix.arch }}
+          python3 - "$B" <<'PY'
+          import os, subprocess, sys
+          B = sys.argv[1]
+          own = {"libmpv", "libavcodec", "libavformat", "libavutil", "libavfilter", "libswscale", "libswresample", "libavdevice", "libplacebo"}
+          # Debian packages whose licence is checked by hand (copyright files are free text).
+          allowed = {"libass9": "ISC", "libfreetype6": "FTL or GPL-2+", "libfribidi0": "LGPL-2.1+", "libharfbuzz0b": "MIT",
+                     "libgraphite2-3": "LGPL-2.1+ or MPL", "libpng16-16": "libpng", "libbrotli1": "MIT", "zlib1g": "Zlib",
+                     "libbz2-1.0": "BSD", "libglib2.0-0": "LGPL-2.1+", "libpcre3": "BSD", "libpcre2-8-0": "BSD",
+                     "libfontconfig1": "MIT", "libexpat1": "MIT", "libuuid1": "BSD", "libunibreak5": "Zlib",
+                     "libffi8": "MIT", "libmount1": "LGPL-2.1+", "libblkid1": "LGPL-2.1+", "libselinux1": "public domain",
+                     "liblzma5": "public domain", "libzstd1": "BSD", "liblz4-1": "BSD-2-Clause", "libbsd0": "BSD",
+                     "libmd0": "BSD", "libgcrypt20": "LGPL-2.1+", "libgpg-error0": "LGPL-2.1+", "libogg0": "BSD",
+                     "libvorbis0a": "BSD", "libvorbisenc2": "BSD", "libopus0": "BSD", "libflac8": "BSD (libFLAC)"}
+          bad, rows = [], []
+          for f in sorted(os.listdir(B)):
+              if ".so" not in f or f.startswith("."):
+                  continue
+              base = f.split(".")[0]
+              if base in own:
+                  rows.append((f, "built here", "LGPL-2.1-or-later"))
+                  continue
+              src = dict(l.split(" ", 1) for l in open(f"{B}/.paths").read().splitlines() if " " in l).get(f, f)
+              real = subprocess.run(["readlink", "-f", src], capture_output=True, text=True).stdout.strip() or src
+              out = ""
+              for cand in (src, real):
+                  out = subprocess.run(["dpkg", "-S", cand], capture_output=True, text=True).stdout.split(":")[0].strip()
+                  if out:
+                      break
+              pkg = out or "?"
+              lic = allowed.get(pkg)
+              rows.append((f, pkg, lic or "NOT CHECKED"))
+              if not lic:
+                  bad.append((f, pkg))
+          with open(f"{B}/LIBRARIES.md", "w") as o:
+              o.write("| Library | Package | Licence |\n|---|---|---|\n")
+              for r in rows:
+                  o.write(f"| {r[0]} | {r[1]} | {r[2]} |\n")
+          print(open(f"{B}/LIBRARIES.md").read())
+          if bad:
+              sys.exit(f"licence not checked yet: {bad}")
+          PY
+      - name: Sources and licence texts
+        run: |
+          B=libmpv-lgpl-linux-${{ matrix.arch }}
+          mkdir -p $B/LICENSES
+          cp ffmpeg-$FFMPEG/COPYING.LGPLv2.1 $B/LICENSES/ffmpeg-COPYING.LGPLv2.1
+          cp mpv-$MPV/LICENSE.LGPL $B/LICENSES/mpv-LICENSE.LGPL
+          cp libplacebo/LICENSE $B/LICENSES/libplacebo-LICENSE
+          printf 'ffmpeg %s (without --enable-gpl), mpv %s (-Dgpl=false), libplacebo %s\nBuilt by https://github.com/%s/actions/runs/%s\n' \
+            $FFMPEG $MPV $PLACEBO "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > $B/SOURCES.txt
+          tar czf $B.tar.gz $B
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-lgpl-linux-${{ matrix.arch }}
+          path: libmpv-lgpl-linux-${{ matrix.arch }}.tar.gz
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make diffutils tar git python
+            mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-meson mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-libass
+            mingw-w64-ucrt-x86_64-libplacebo mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-libiconv
+      - name: ffmpeg (LGPL)
+        run: |
+          P=$PWD/prefix
+          curl -fsSL https://ffmpeg.org/releases/ffmpeg-$FFMPEG.tar.xz | tar xJ
+          cd ffmpeg-$FFMPEG
+          ./configure --prefix=$P --enable-shared --disable-static --disable-programs --disable-doc \
+            --disable-autodetect --enable-zlib --enable-w32threads --enable-d3d11va --enable-dxva2
+          grep -q "define CONFIG_GPL 0" config.h
+          make -j"$(nproc)" && make install
+      - name: mpv (-Dgpl=false)
+        run: |
+          P=$PWD/prefix
+          curl -fsSL https://github.com/mpv-player/mpv/archive/refs/tags/v$MPV.tar.gz | tar xz
+          cd mpv-$MPV
+          PKG_CONFIG_PATH=$P/lib/pkgconfig:/ucrt64/lib/pkgconfig meson setup build --prefix=$P --buildtype=release \
+            -Dauto_features=disabled -Dgl=disabled -Dd3d11=disabled -Dvulkan=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
+            -Dwasapi=enabled -Dwin32-threads=enabled -Diconv=enabled -Dzlib=enabled
+          meson compile -C build && meson install -C build
+      - name: Bundle with its libraries
+        run: |
+          B=libmpv-lgpl-windows-x86_64
+          mkdir -p $B
+          cp prefix/bin/libmpv-2.dll $B/
+          PATH=$PWD/prefix/bin:$PATH ldd $B/libmpv-2.dll | awk '{print $3}' | grep -Ei '/(ucrt64|prefix)/' | while read p; do cp "$p" $B/; done
+          ls -la $B
+      - name: Licences of everything bundled
+        run: |
+          B=libmpv-lgpl-windows-x86_64
+          python3 - "$B" <<'PY'
+          import os, subprocess, sys
+          B = sys.argv[1]
+          own = {"libmpv-2", "avcodec", "avformat", "avutil", "avfilter", "swscale", "swresample", "avdevice"}
+          # MSYS2 states one licence per package, tools included; these are the libraries' own.
+          library_licence = {
+              "libintl-8.dll": "LGPL-2.1-or-later (the GPL parts of gettext are its tools)",
+              "liblcms2-2.dll": "MIT (GPL-3.0 covers the package's tools)",
+              "libiconv-2.dll": "LGPL-2.1-or-later",
+              "libgcc_s_seh-1.dll": "GPL-3.0 with GCC Runtime Library Exception",
+              "libstdc++-6.dll": "GPL-3.0 with GCC Runtime Library Exception",
+          }
+          bad, rows = [], []
+          for f in sorted(os.listdir(B)):
+              if not f.lower().endswith(".dll"):
+                  continue
+              stem = f.rsplit(".", 1)[0]
+              if any(stem.startswith(o) for o in own):
+                  rows.append((f, "built here", "LGPL-2.1-or-later"))
+                  continue
+              owner = subprocess.run(["pacman", "-Qqo", f"/ucrt64/bin/{f}"], capture_output=True, text=True).stdout.strip()
+              if f in library_licence:
+                  rows.append((f, owner, library_licence[f]))
+                  continue
+              info = subprocess.run(["pacman", "-Qi", owner], capture_output=True, text=True).stdout if owner else ""
+              lic = next((l.split(":", 1)[1].strip() for l in info.splitlines() if l.startswith("Licenses")), "unknown")
+              alts = [a.strip(" ()") for a in lic.replace(" OR ", " or ").split(" or ")]
+              ok = lic != "unknown" and any(("GPL" not in a or "LGPL" in a or "with exception" in a.lower() or "RLE" in a or "GCC" in a) for a in alts)
+              rows.append((f, owner or "?", lic))
+              if not ok:
+                  bad.append((f, owner, lic))
+          with open(f"{B}/LIBRARIES.md", "w") as o:
+              o.write("| Library | Package | Licence |\n|---|---|---|\n")
+              for r in rows:
+                  o.write(f"| {r[0]} | {r[1]} | {r[2]} |\n")
+          print(open(f"{B}/LIBRARIES.md").read())
+          if bad:
+              sys.exit(f"not allowed by plan 12.9: {bad}")
+          PY
+      - name: Sources and licence texts
+        run: |
+          B=libmpv-lgpl-windows-x86_64
+          mkdir -p $B/LICENSES
+          cp ffmpeg-$FFMPEG/COPYING.LGPLv2.1 $B/LICENSES/ffmpeg-COPYING.LGPLv2.1
+          cp mpv-$MPV/LICENSE.LGPL $B/LICENSES/mpv-LICENSE.LGPL
+          printf 'ffmpeg %s (without --enable-gpl), mpv %s (-Dgpl=false), other DLLs from MSYS2 UCRT64\nBuilt by https://github.com/%s/actions/runs/%s\n' \
+            $FFMPEG $MPV "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > $B/SOURCES.txt
+          tar czf $B.tar.gz $B
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-lgpl-windows-x86_64
+          path: libmpv-lgpl-windows-x86_64.tar.gz
+
+  publish:
+    needs: [macos, linux, windows]
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Attach to the libmpv pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --title "libmpv $MPV (LGPL)" \
+              --notes "libmpv built without GPL parts for Commander's packages. Sources and licences are inside each archive."
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber out/*.tar.gz

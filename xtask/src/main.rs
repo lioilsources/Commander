@@ -4,7 +4,8 @@
 //!   cargo xtask shots [dir] [en]  deterministic screenshots of fixed scenes -> run/shots
 //!   cargo xtask lint              fmt --check, clippy -D warnings, tests (the gate)
 //!   cargo xtask licenses [--check] third-party licences -> THIRD-PARTY-LICENSES.md; no GPL
-//!   cargo xtask package [out]     release package for this system -> dist/ (plan F8)
+//!   cargo xtask package [out]     release package for this system -> dist/ (plan F8); with
+//!                                 COMMANDER_LIBMPV_BUNDLE=<dir> the LGPL libmpv goes in too
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -225,6 +226,36 @@ fn build_release(target: Option<&str>) -> Result<PathBuf, String> {
     Ok(dir.join(if cfg!(windows) { "commander.exe" } else { "commander" }))
 }
 
+/// The LGPL libmpv bundle (`.github/workflows/libmpv.yml`), if one is given.
+fn libmpv_bundle() -> Option<PathBuf> {
+    std::env::var("COMMANDER_LIBMPV_BUNDLE").ok().map(PathBuf::from).filter(|p| p.is_dir())
+}
+
+/// Copies the bundle's libraries (by extension) into `libs`, its licence texts into `docs`.
+fn put_libmpv(libs: &Path, docs: &Path, ext: &str) -> Result<bool, String> {
+    let Some(b) = libmpv_bundle() else { return Ok(false) };
+    std::fs::create_dir_all(libs).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(docs.join("LICENSES")).map_err(|e| e.to_string())?;
+    for e in std::fs::read_dir(&b).map_err(|e| e.to_string())?.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.contains(ext) {
+            copy(&e.path(), &libs.join(&n))?;
+        }
+    }
+    for f in ["LIBRARIES.md", "SOURCES.txt"] {
+        if b.join(f).exists() {
+            copy(&b.join(f), &docs.join(f))?;
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(b.join("LICENSES")) {
+        for e in rd.flatten() {
+            copy(&e.path(), &docs.join("LICENSES").join(e.file_name()))?;
+        }
+    }
+    println!("libmpv bundled from {}", b.display());
+    Ok(true)
+}
+
 fn copy(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::copy(from, to).map(|_| ()).map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()))
 }
@@ -287,6 +318,8 @@ fn package_macos(out: &Path, v: &str) -> Result<PathBuf, String> {
     );
     std::fs::write(app.join("Contents/Info.plist"), plist).map_err(|e| e.to_string())?;
     copy(&root().join("THIRD-PARTY-LICENSES.md"), &res.join("THIRD-PARTY-LICENSES.md"))?;
+    // LGPL libmpv: the program finds it in ../Frameworks (platform::media).
+    put_libmpv(&app.join("Contents/Frameworks"), &res.join("libmpv"), ".dylib")?;
     let identity = std::env::var("MACOS_SIGN_IDENTITY").ok().filter(|s| !s.is_empty());
     if let Some(id) = &identity {
         let mut c = Command::new("codesign");
@@ -322,6 +355,7 @@ fn package_windows(out: &Path, v: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     copy(&exe, &dir.join("Commander.exe"))?;
     copy(&root().join("THIRD-PARTY-LICENSES.md"), &dir.join("THIRD-PARTY-LICENSES.md"))?;
+    put_libmpv(&dir, &dir.join("libmpv"), ".dll")?;
     let zip = out.join(format!("commander-v{v}-windows-x86_64.zip"));
     let _ = std::fs::remove_file(&zip);
     let mut c = Command::new("powershell");
@@ -340,6 +374,7 @@ fn package_linux(out: &Path, v: &str) -> Result<PathBuf, String> {
     copy(&exe, &app.join("usr/bin/commander"))?;
     copy(&root().join("assets/icon.png"), &app.join("commander.png"))?;
     copy(&root().join("THIRD-PARTY-LICENSES.md"), &app.join("THIRD-PARTY-LICENSES.md"))?;
+    put_libmpv(&app.join("usr/lib"), &app.join("usr/share/commander/libmpv"), ".so")?;
     std::fs::write(
         app.join("commander.desktop"),
         "[Desktop Entry]\nType=Application\nName=Commander\nExec=commander\nIcon=commander\nCategories=Utility;FileManager;\n",
