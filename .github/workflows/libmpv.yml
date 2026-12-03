@@ -16,7 +16,7 @@ permissions:
 env:
   FFMPEG: "7.1.1"
   MPV: "0.42.0"
-  PLACEBO: "v7.351.0"
+  PLACEBO: "v7.387.0"
   TAG: libmpv-lgpl-0.42.0
 
 jobs:
@@ -32,8 +32,7 @@ jobs:
           curl -fsSL https://ffmpeg.org/releases/ffmpeg-$FFMPEG.tar.xz | tar xJ
           cd ffmpeg-$FFMPEG
           ./configure --prefix=$P --enable-shared --disable-static --disable-programs --disable-doc \
-            --disable-autodetect --enable-videotoolbox --enable-audiotoolbox --enable-zlib --enable-iconv \
-            --enable-securetransport
+            --disable-autodetect --enable-videotoolbox --enable-audiotoolbox --enable-zlib --enable-iconv
           grep -q "define CONFIG_GPL 0" config.h
           make -j"$(sysctl -n hw.ncpu)" && make install
       - name: mpv (-Dgpl=false)
@@ -42,7 +41,7 @@ jobs:
           curl -fsSL https://github.com/mpv-player/mpv/archive/refs/tags/v$MPV.tar.gz | tar xz
           cd mpv-$MPV
           PKG_CONFIG_PATH=$P/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig meson setup build --prefix=$P --buildtype=release \
-            -Dauto_features=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
+            -Dauto_features=disabled -Dgl=disabled -Dd3d11=disabled -Dvulkan=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
             -Dcoreaudio=enabled -Diconv=enabled -Dzlib=enabled
           grep -q "GPL.*false\|gpl.*false" build/meson-logs/meson-log.txt || true
           meson compile -C build && meson install -C build
@@ -143,7 +142,7 @@ jobs:
           curl -fsSL https://github.com/mpv-player/mpv/archive/refs/tags/v$MPV.tar.gz | tar xz
           cd mpv-$MPV
           PKG_CONFIG_PATH=$P/lib/pkgconfig meson setup build --prefix=$P --libdir=lib --buildtype=release \
-            -Dauto_features=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
+            -Dauto_features=disabled -Dgl=disabled -Dd3d11=disabled -Dvulkan=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
             -Dalsa=enabled -Dpulse=enabled -Diconv=enabled -Dzlib=enabled
           meson compile -C build && meson install -C build
       - name: Bundle with its libraries
@@ -241,7 +240,7 @@ jobs:
           curl -fsSL https://github.com/mpv-player/mpv/archive/refs/tags/v$MPV.tar.gz | tar xz
           cd mpv-$MPV
           PKG_CONFIG_PATH=$P/lib/pkgconfig:/ucrt64/lib/pkgconfig meson setup build --prefix=$P --buildtype=release \
-            -Dauto_features=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
+            -Dauto_features=disabled -Dgl=disabled -Dd3d11=disabled -Dvulkan=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false \
             -Dwasapi=enabled -Diconv=enabled -Dzlib=enabled
           meson compile -C build && meson install -C build
       - name: Bundle with its libraries
