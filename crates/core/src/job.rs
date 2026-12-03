@@ -91,6 +91,9 @@ pub enum JobKind {
         policy: OnConflict,
         trash_archive: bool,
         offset: i64,
+        /// Typed by the person for an encrypted archive; never stored (plan 6.12).
+        #[serde(skip)]
+        password: Option<String>,
     },
     /// Undo of a journal entry: the steps run in reverse order.
     Undo {

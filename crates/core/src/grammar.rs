@@ -271,6 +271,10 @@ pub enum Intent {
     /// The Srovnat preview the host computed for `Model::pending_sync`.
     SyncPlanned(Result<crate::sync::SyncPlan, Msg>),
     SetAccounts(crate::model::Accounts),
+    /// The password for the archive in the password sheet.
+    UnpackPassword {
+        password: String,
+    },
     /// The system mounted a share, or said why not (plan 10.3).
     ShareResult(Result<crate::fs::Drive, Msg>),
     // ---------------- windows (plan 8)

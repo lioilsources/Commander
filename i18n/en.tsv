@@ -349,7 +349,7 @@ ui.run	Run
 ui.yes_trash	Yes, to the trash
 run.pack	Packing
 run.unpack	Unpacking
-hint.encrypted	The archive has a password. I cannot unpack those yet.
+hint.encrypted	The archive has a password.
 hint.broken_archive	The archive is damaged or I cannot read it.
 hint.multipart	I cannot unpack archives split into several parts.
 hint.archive_too_many	The archive has more than 200,000 items; I will not unpack it.
@@ -383,3 +383,6 @@ notice.share_mounting	Connecting to {addr}… The system may ask for the passwor
 notice.share_added	Share connected: {name}
 notice.share_failed	The share could not be connected: {detail}
 notice.flat_loading	Loaded {n}…
+ui.password_title	The archive {name} has a password. Type it:
+hint.wrong_password	That password does not fit. Try again.
+ui.unpack	Unpack

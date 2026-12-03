@@ -197,6 +197,7 @@ impl Model {
             }
             Intent::AddShare { .. } => self.sheet = Some(Sheet::Later),
             Intent::ShareResult(r) => self.share_result(r),
+            Intent::UnpackPassword { password } => self.unpack_with_password(password),
             Intent::SelectTab { panel, index } => {
                 let pn = self.panel_mut(panel);
                 if index < pn.tabs.len() {
@@ -293,7 +294,10 @@ impl Model {
                 }
                 other => self.sheet = other,
             },
-            Intent::CancelSheet => self.sheet = None,
+            Intent::CancelSheet => {
+                self.sheet = None;
+                self.pending_password = None;
+            }
             Intent::SetSettings(s) => self.settings = *s,
             Intent::ClearOneShot => self.settings.clear_one_shot(),
             Intent::Notice(m) => self.notice = Some(m),

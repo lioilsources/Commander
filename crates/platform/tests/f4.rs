@@ -381,3 +381,31 @@ fn round_trip_50000_files() {
         assert_eq!(files(&a), files(&b), "{name}");
     }
 }
+
+#[test]
+fn encrypted_zip_asks_for_the_password() {
+    use commander_core::model::Sheet;
+    let mut w = world();
+    let arc = w.home.join("A/tajne.zip");
+    {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&arc).unwrap());
+        let o = zip::write::SimpleFileOptions::default().with_aes_encryption(zip::AesMode::Aes256, "heslo123");
+        z.start_file("tajne.txt", o).unwrap();
+        z.write_all(b"psst").unwrap();
+        z.finish().unwrap();
+    }
+    w.m.apply(Intent::Refresh { path: w.home.join("A") });
+    pump(&mut w);
+    let n = w.m.fs.intern_path(&arc).unwrap();
+    w.m.apply(Intent::Unpack { panel: L, archives: vec![n], settings: UnpackSettings::default() });
+    pump(&mut w);
+    assert!(matches!(w.m.sheet, Some(Sheet::Password { wrong: false, .. })), "{:?}", w.m.sheet);
+    assert!(w.m.last_errors.is_empty());
+    w.m.apply(Intent::UnpackPassword { password: "spatne".into() });
+    pump(&mut w);
+    assert!(matches!(w.m.sheet, Some(Sheet::Password { wrong: true, .. })), "{:?}", w.m.sheet);
+    w.m.apply(Intent::UnpackPassword { password: "heslo123".into() });
+    pump(&mut w);
+    assert!(w.m.sheet.is_none());
+    assert_eq!(std::fs::read_to_string(w.home.join("A/tajne/tajne.txt")).unwrap(), "psst");
+}

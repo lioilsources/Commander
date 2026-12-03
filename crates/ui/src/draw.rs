@@ -944,6 +944,34 @@ pub(crate) fn sheets(s: &mut CommanderUi, ctx: &egui::Context, main: Rect) {
             s.click(ok, Click::I(Intent::CancelSheet));
         }
         Sheet::SyncPreview { settings, plan, second, .. } => sync_sheet(s, ctx, main, &settings, &plan, second),
+        Sheet::Password { name, wrong } => {
+            // The password stays in the UI until it is sent; it is never stored (plan 6.12).
+            let (p, r) = modal(s, ctx, main, vec2(520.0, 200.0));
+            let t = s.r(&Msg::new("ui.password_title").a("name", name));
+            let g = p.layout(t, bold(18.0), BLACK, r.width() - 48.0);
+            p.galley(r.left_top() + vec2(24.0, 20.0), g, BLACK);
+            if wrong {
+                txt(&p, r.left_top() + vec2(24.0, 52.0), Align2::LEFT_TOP, &s.t("hint.wrong_password"), bold(TEXT), RED);
+            }
+            let field = Rect::from_min_size(r.left_top() + vec2(24.0, 82.0), vec2(r.width() - 48.0, 32.0));
+            let mut submit = false;
+            egui::Area::new(Id::unique("cm-password")).fixed_pos(field.min).order(Order::Tooltip).show(ctx, |ui| {
+                let resp = ui.add_sized(field.size(), egui::TextEdit::singleline(&mut s.password_buf).password(true).font(font(TEXT)));
+                resp.request_focus();
+                submit = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            });
+            s.hit(field, HitKind::Absorb);
+            let ok = Rect::from_min_size(pos2(r.right() - 150.0, r.bottom() - 54.0), vec2(126.0, 36.0));
+            let no = Rect::from_min_size(pos2(ok.left() - 136.0, ok.top()), vec2(126.0, 36.0));
+            button(&p, ok, &s.t("ui.unpack"), BLUE, WHITE);
+            button(&p, no, &s.t("ui.cancel"), TEAL, BLACK);
+            s.click(ok, Click::PasswordOk);
+            s.click(no, Click::I(Intent::CancelSheet));
+            if submit && !s.password_buf.is_empty() {
+                let password = std::mem::take(&mut s.password_buf);
+                s.apply(Intent::UnpackPassword { password });
+            }
+        }
         Sheet::Later => {
             let (p, r) = modal(s, ctx, main, vec2(520.0, 170.0));
             let g = p.layout(s.t("ui.later_share"), font(18.0), BLACK, r.width() - 48.0);

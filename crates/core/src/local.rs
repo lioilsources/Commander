@@ -116,8 +116,23 @@ impl Model {
         let mut refresh = refresh;
         refresh.sort();
         refresh.dedup();
-        self.jobs.insert(id, JobMeta { label: label.clone(), undo_of, from_basket, refresh: refresh.clone() });
+        // An unpack is kept to ask for a password and run again (plan 6.12).
+        let retry = matches!(kind, JobKind::Unpack { .. }).then(|| kind.clone());
+        self.jobs.insert(id, JobMeta { label: label.clone(), undo_of, from_basket, refresh: refresh.clone(), retry });
         self.actions.push(Action::Run(Job { id, kind, label, refresh }));
+    }
+
+    /// The password typed into the sheet: the same unpack again, with it.
+    pub(crate) fn unpack_with_password(&mut self, password: String) {
+        let Some(JobKind::Unpack { archives, out_dir, into, policy, trash_archive, offset, .. }) = self.pending_password.take() else {
+            return;
+        };
+        self.sheet = None;
+        let name = archives.first().and_then(|a| a.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut refresh = vec![out_dir.clone()];
+        refresh.extend(archives.iter().filter_map(|a| a.parent().map(|p| p.to_path_buf())));
+        let kind = JobKind::Unpack { archives, out_dir, into, policy, trash_archive, offset, password: Some(password) };
+        self.submit(kind, Msg::new("notice.unpacked_one").a("name", name), refresh, None, None);
     }
 
     pub(crate) fn submit_disk_job(&mut self, kind: JobKind, label: Msg, refresh: Vec<PathBuf>) {
@@ -218,6 +233,7 @@ impl Model {
             policy: s.on_conflict,
             trash_archive: s.trash_archive,
             offset: self.clock.offset,
+            password: None,
         };
         self.submit(kind, label, refresh, None, None);
     }
@@ -257,6 +273,25 @@ impl Model {
             self.tree_listed.clear();
         }
         self.last_errors = o.errors.clone();
+        // An encrypted archive: ask for its password instead of listing it as failed.
+        if let Some(JobKind::Unpack { archives, out_dir, into, policy, trash_archive, offset, .. }) = &meta.retry
+            && let Some(e) = o.errors.iter().find(|e| e.msg.key == "hint.encrypted" || e.msg.key == "hint.wrong_password")
+            && let Some(a) = archives.iter().find(|a| a.to_string_lossy() == e.path)
+        {
+            let wrong = e.msg.key == "hint.wrong_password";
+            let path = e.path.clone();
+            self.last_errors.retain(|x| x.path != path);
+            self.pending_password = Some(JobKind::Unpack {
+                archives: vec![a.clone()],
+                out_dir: out_dir.clone(),
+                into: *into,
+                policy: *policy,
+                trash_archive: *trash_archive,
+                offset: *offset,
+                password: None,
+            });
+            self.sheet = Some(Sheet::Password { name: a.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), wrong });
+        }
         self.pending_marks.extend(o.created.iter().cloned());
         if let Some(refused) = o.refused {
             self.notice = Some(refused);
