@@ -388,3 +388,10 @@ settings.updates	Nové verze
 ui.mute	Ztlumit
 ui.unmute	Zvuk
 ui.pin	Připnout
+ui.trash_share	Sdílená složka nemá koš systému: položky půjdou do skryté složky .commander-kos v jejím kořeni a Zpět je vrátí.
+ui.share_label	Adresa (\\server\složka)
+hint.share_addr	Napiš adresu jako \\server\složka.
+notice.share_mounting	Připojuji {addr}… Heslo se případně zeptá systém.
+notice.share_added	Sdílená složka připojena: {name}
+notice.share_failed	Sdílenou složku se nepodařilo připojit: {detail}
+notice.flat_loading	Načteno {n}…

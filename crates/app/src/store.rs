@@ -168,6 +168,9 @@ impl Store {
             m.lang = Lang::from_code(&v);
         }
         m.show_hidden = get("show_hidden").as_deref() == Some("1");
+        if let Some(v) = get("extra_shares").and_then(|j| serde_json::from_str(&j).ok()) {
+            m.extra_shares = v;
+        }
         m.more_open = get("more_open").as_deref() == Some("1");
         if let Some(v) = get("font").and_then(|j| serde_json::from_str(&j).ok()) {
             prefs.font = v;
@@ -252,6 +255,7 @@ impl Store {
         set("next_basket", m.next_basket.to_string())?;
         set("lang", m.lang.code().to_string())?;
         set("show_hidden", if m.show_hidden { "1" } else { "0" }.to_string())?;
+        set("extra_shares", serde_json::to_string(&m.extra_shares).unwrap_or_default())?;
         set("more_open", if m.more_open { "1" } else { "0" }.to_string())?;
         set("font", serde_json::to_string(&prefs.font).unwrap_or_default())?;
         set("tour_done", if prefs.tour_done { "1" } else { "0" }.to_string())?;

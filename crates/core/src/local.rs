@@ -13,7 +13,7 @@ impl Model {
     /// (plan 13: until F2 dogfood the app writes only inside it).
     pub fn new_local(
         home: &Path,
-        disks: &[(String, PathBuf)],
+        disks: &[crate::fs::Drive],
         sandbox: Option<&Path>,
         clock: crate::format::Clock,
         lang: crate::text::Lang,
@@ -21,8 +21,8 @@ impl Model {
         let mut fs = crate::fs::MemFs::new();
         let home_name = home.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "home".into());
         let h = fs.add_disk_root(&home_name, RootKind::Home, home);
-        for (name, path) in disks {
-            fs.add_disk_root(name, RootKind::Disk, path);
+        for d in disks {
+            fs.add_disk_root(&d.name, if d.network { RootKind::Share } else { RootKind::Disk }, &d.path);
         }
         let start = sandbox.and_then(|sb| fs.intern_path(sb));
         fs.sandbox = start;
@@ -314,17 +314,25 @@ impl Model {
         }
     }
 
-    pub(crate) fn set_disks(&mut self, disks: Vec<(String, PathBuf)>) {
-        let have: Vec<(NodeId, String)> =
-            self.fs.roots.iter().filter(|r| r.kind == RootKind::Disk).filter_map(|r| r.path.clone().map(|p| (r.node, p))).collect();
-        let want: Vec<String> = disks.iter().map(|(_, p)| p.to_string_lossy().into_owned()).collect();
-        self.fs.roots.retain(|r| r.kind != RootKind::Disk || r.path.as_ref().is_some_and(|p| want.contains(p)));
-        for (name, path) in disks {
-            let ps = path.to_string_lossy().into_owned();
-            if !have.iter().any(|(_, p)| *p == ps) {
-                self.fs.add_disk_root(&name, RootKind::Disk, &path);
+    /// Disks and system-mounted shares come and go (plan 10.2, 10.3).
+    pub(crate) fn set_disks(&mut self, mut disks: Vec<crate::fs::Drive>) {
+        disks.extend(self.extra_shares.iter().cloned());
+        let mut seen = std::collections::HashSet::new();
+        disks.retain(|d| seen.insert(d.path.clone()));
+        let mounted = |r: &crate::fs::Root| matches!(r.kind, RootKind::Disk | RootKind::Share) && r.path.is_some();
+        let have: Vec<String> = self.fs.roots.iter().filter(|r| mounted(r)).filter_map(|r| r.path.clone()).collect();
+        let want: Vec<String> = disks.iter().map(|d| d.path.to_string_lossy().into_owned()).collect();
+        self.fs.roots.retain(|r| !mounted(r) || r.path.as_ref().is_some_and(|p| want.contains(p)));
+        for d in disks {
+            if !have.contains(&d.path.to_string_lossy().into_owned()) {
+                self.fs.add_disk_root(&d.name, if d.network { RootKind::Share } else { RootKind::Disk }, &d.path);
             }
         }
+    }
+
+    /// Roots of shares on a real disk: their trash is `.commander-kos` (plan 6.13, 10.3).
+    pub fn share_roots(&self) -> Vec<PathBuf> {
+        self.fs.roots.iter().filter(|r| r.kind == RootKind::Share).filter_map(|r| r.path.as_ref().map(PathBuf::from)).collect()
     }
 
     /// Node ids that persistence must translate to paths on a real disk.

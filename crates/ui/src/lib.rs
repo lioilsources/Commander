@@ -345,7 +345,9 @@ impl CommanderUi {
         if !was_editing && self.model.editing.is_some() {
             self.focus_edit = true;
             self.edit_buf = match &self.model.editing {
-                Some(Editing::Name { text, .. }) | Some(Editing::FavPath { text, .. }) => text.clone(),
+                Some(Editing::Name { text, .. }) | Some(Editing::FavPath { text, .. }) | Some(Editing::ShareAddr { text, .. }) => {
+                    text.clone()
+                }
                 None => String::new(),
             };
         }

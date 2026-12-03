@@ -376,3 +376,10 @@ settings.updates	New versions
 ui.mute	Mute
 ui.unmute	Sound
 ui.pin	Pin
+ui.trash_share	A share has no system trash: items go to the hidden .commander-kos folder at its root, and Undo brings them back.
+ui.share_label	Address (\\server\share)
+hint.share_addr	Type the address as \\server\share.
+notice.share_mounting	Connecting to {addr}… The system may ask for the password.
+notice.share_added	Share connected: {name}
+notice.share_failed	The share could not be connected: {detail}
+notice.flat_loading	Loaded {n}…

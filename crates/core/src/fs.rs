@@ -88,6 +88,14 @@ pub struct Root {
     pub path: Option<String>,
 }
 
+/// A mounted disk, or a share the system mounted (plan 10.3: shares go under Síť).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Drive {
+    pub name: String,
+    pub path: PathBuf,
+    pub network: bool,
+}
+
 /// One entry of a real folder listing (plan 10.1 `Entry`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EntryInfo {
