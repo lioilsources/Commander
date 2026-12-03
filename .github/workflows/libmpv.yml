@@ -50,7 +50,8 @@ jobs:
           B=libmpv-lgpl-macos-arm64
           mkdir -p $B
           cp prefix/lib/libmpv.2.dylib $B/
-          dylibbundler -od -b -x $B/libmpv.2.dylib -d $B -p @loader_path/ -s prefix/lib
+          dylibbundler -b -x $B/libmpv.2.dylib -d $B/deps/ -p @loader_path/ -s prefix/lib
+          mv $B/deps/* $B/ && rmdir $B/deps
           install_name_tool -id @rpath/libmpv.2.dylib $B/libmpv.2.dylib
           for f in $B/*.dylib; do codesign --force --sign - "$f"; done
           ls -la $B
@@ -156,7 +157,7 @@ jobs:
           import os, re, shutil, subprocess, sys
           B = sys.argv[1]
           SKIP = re.compile(r'^(libc|libm|libdl|librt|libpthread|ld-linux|libstdc\+\+|libgcc_s|libasound|libpulse|libX|libxcb|libGL|libEGL|libdrm|libwayland|libsystemd|libdbus|libgbm|libudev)[.-]')
-          env = {**os.environ, "LD_LIBRARY_PATH": "prefix/lib"}
+          env = {**os.environ, "LD_LIBRARY_PATH": os.path.abspath("prefix/lib")}
           paths = {}
           for line in subprocess.check_output(["ldd", f"{B}/libmpv.so.2"], env=env, text=True).splitlines():
               m = re.match(r"\s*(\S+) => (/\S+)", line)
@@ -168,8 +169,10 @@ jobs:
           todo, seen = [f"{B}/libmpv.so.2"], set()
           while todo:
               for n in needed(todo.pop()):
-                  if n in seen or SKIP.match(n) or n not in paths:
+                  if n in seen or SKIP.match(n):
                       continue
+                  if n not in paths:
+                      sys.exit(f"{n} is needed but was not found")
                   seen.add(n)
                   shutil.copy(paths[n], f"{B}/{n}")
                   todo.append(paths[n])
@@ -284,6 +287,14 @@ jobs:
           import os, subprocess, sys
           B = sys.argv[1]
           own = {"libmpv-2", "avcodec", "avformat", "avutil", "avfilter", "swscale", "swresample", "avdevice"}
+          # MSYS2 states one licence per package, tools included; these are the libraries' own.
+          library_licence = {
+              "libintl-8.dll": "LGPL-2.1-or-later (the GPL parts of gettext are its tools)",
+              "liblcms2-2.dll": "MIT (GPL-3.0 covers the package's tools)",
+              "libiconv-2.dll": "LGPL-2.1-or-later",
+              "libgcc_s_seh-1.dll": "GPL-3.0 with GCC Runtime Library Exception",
+              "libstdc++-6.dll": "GPL-3.0 with GCC Runtime Library Exception",
+          }
           bad, rows = [], []
           for f in sorted(os.listdir(B)):
               if not f.lower().endswith(".dll"):
@@ -293,6 +304,9 @@ jobs:
                   rows.append((f, "built here", "LGPL-2.1-or-later"))
                   continue
               owner = subprocess.run(["pacman", "-Qqo", f"/ucrt64/bin/{f}"], capture_output=True, text=True).stdout.strip()
+              if f in library_licence:
+                  rows.append((f, owner, library_licence[f]))
+                  continue
               info = subprocess.run(["pacman", "-Qi", owner], capture_output=True, text=True).stdout if owner else ""
               lic = next((l.split(":", 1)[1].strip() for l in info.splitlines() if l.startswith("Licenses")), "unknown")
               alts = [a.strip(" ()") for a in lic.replace(" OR ", " or ").split(" or ")]
