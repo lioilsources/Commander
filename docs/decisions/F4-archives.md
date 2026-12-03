@@ -30,4 +30,9 @@
 8. **Vzorky škodlivých archivů** se generují v testu (`crates/platform/tests/archives/samples.rs`),
    aby byl každý bajt vidět ve zdrojáku. V repu tak nejsou binární soubory.
 9. **Měření (M2, release):** 50 000 souborů zabalit a rozbalit: ZIP 13,6 s, TAR.GZ 18,9 s; strom
-   je shodný (názvy, obsah, časy). Archiv 10 GB zatím změřený není.
+   je shodný (názvy, obsah, časy). Archiv 10 GiB (externí točivý disk, rychlá komprese):
+   - ZIP: zabalení 164 s, rozbalení 158 s;
+   - TAR.GZ: zabalení 153 s, rozbalení 200 s;
+   - zrušení zabalení i rozbalení v půlce nenechá `.part` ani rozbalovací složku.
+
+   Test: `crates/platform/tests/big.rs`.
