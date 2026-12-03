@@ -50,7 +50,7 @@ Dogfood F1 (Ol1n): viz plán 14, F1.
 - [x] vlastnostní test operací a Zpět nad dočasnou složkou (M2)
 - [x] totéž na Windows a Linuxu (CI, PR #2)
 - [ ] kopie 10 000 souborů a 20 GB, zrušení a vrácení (měření)
-- [ ] průběžné načítání Naplocho
+- [x] průběžné načítání Naplocho (vlastní vlákno, „Načteno 48 210…“)
 
 Rozhodnutí: `docs/decisions/F2-disk.md`.
 
