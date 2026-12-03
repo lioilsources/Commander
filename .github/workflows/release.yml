@@ -51,6 +51,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
+          # The sound libraries every desktop has; the AppImage does not bundle them.
+          sudo apt-get install -y libasound2t64 libpulse0 || sudo apt-get install -y libasound2 libpulse0
           curl -fsSL -o /usr/local/bin/appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.appimagetool }}.AppImage"
           chmod +x /usr/local/bin/appimagetool
           echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
@@ -75,7 +77,8 @@ jobs:
         run: |
           gh release download libmpv-lgpl-0.42.0 -R "$GITHUB_REPOSITORY" -p "libmpv-lgpl-${{ matrix.libmpv }}.tar.gz" -D libmpv-dl
           tar xzf libmpv-dl/*.tar.gz -C libmpv-dl
-          echo "COMMANDER_LIBMPV_BUNDLE=$PWD/libmpv-dl/libmpv-lgpl-${{ matrix.libmpv }}" >> "$GITHUB_ENV"
+          # A native path: on Windows bash's $PWD is an MSYS path the program cannot open.
+          echo "COMMANDER_LIBMPV_BUNDLE=${{ github.workspace }}/libmpv-dl/libmpv-lgpl-${{ matrix.libmpv }}" >> "$GITHUB_ENV"
       - run: cargo xtask package dist
       - name: The bundled libmpv loads
         shell: bash

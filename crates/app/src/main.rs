@@ -380,6 +380,9 @@ fn main() -> eframe::Result {
             }
             None => {
                 println!("libmpv: not found");
+                for t in commander_platform::media::tried() {
+                    println!("  {t}");
+                }
                 std::process::exit(1);
             }
         }
