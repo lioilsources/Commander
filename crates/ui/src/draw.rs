@@ -575,7 +575,7 @@ fn actions(s: &mut CommanderUi, p: &Painter, r: Rect) {
     y += 24.0;
     y = chip_grid(s, p, x0, y, &ActionId::ON_FILE);
     if s.model.more_open {
-        chip_grid(s, p, x0, y, &ActionId::MORE);
+        chip_grid(s, p, x0, y, ActionId::more());
     }
 }
 
@@ -617,7 +617,13 @@ pub(crate) fn chip_summary(s: &CommanderUi, a: ActionId) -> Option<(String, bool
         ActionId::Owner => (st.owner.summary(), st.owner.is_dangerous()),
         ActionId::More => {
             let k = if s.model.more_open { "ui.less" } else { "action.perms" };
-            let t = if s.model.more_open { s.t(k) } else { format!("{}, {}", s.t("action.perms"), s.t("action.owner")) };
+            let t = if s.model.more_open {
+                s.t(k)
+            } else if cfg!(windows) {
+                s.t("action.perms")
+            } else {
+                format!("{}, {}", s.t("action.perms"), s.t("action.owner"))
+            };
             return Some((t, false));
         }
         _ => return None,

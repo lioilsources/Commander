@@ -24,8 +24,8 @@
    Povýšení přes `pkexec` a `osascript` plán dovoluje vynechat; zatím chybí. Formulář plní
    uživatele s přihlášením (uid ≥ 500) a skupiny, jichž je uživatel členem (`uzers`).
 8. **Práva** mění nejdřív obsah, pak složku (složka bez `x` by obsah zamkla). Zpět vrací původní
-   bity každé položky. Na Windows se z bitů použije jen zápis vlastníka (příznak „Jen pro čtení");
-   vlastní formulář s jediným přepínačem zatím chybí.
+   bity každé položky. Na Windows má formulář jediný přepínač „Jen pro čtení" (příznak souboru) a Vlastník se
+   nezobrazuje.
 9. **Pojistky:** systémové kořeny (`/`, `/bin`, `/etc`, `/usr`, `/var`, `/System`, `/Library`,
    `/Applications`, kořen disku) se odmítnou vždy, domovská složka s „včetně obsahu". Na disku
    platí i pískoviště.

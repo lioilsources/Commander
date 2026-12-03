@@ -244,6 +244,29 @@ fn rows(ui: &CommanderUi, a: ActionId) -> Vec<Row> {
                 warn: true,
             });
         }
+        // Windows (plan 6.16): one switch, "Jen pro čtení"; the worker maps it to the read-only flag.
+        ActionId::Perms if cfg!(windows) => {
+            let ro = st.perms.spec.modes().is_some_and(|(f, _)| f & 0o200 == 0);
+            v.push(Row::Toggle {
+                label: t("perm.readonly"),
+                on: ro,
+                set: with(st, |n| {
+                    n.perms.spec = if ro {
+                        PermSpec::Exact { file_mode: 0o644, dir_mode: 0o755 }
+                    } else {
+                        PermSpec::Exact { file_mode: 0o444, dir_mode: 0o555 }
+                    }
+                }),
+                warn: false,
+            });
+            let pr = &st.perms;
+            v.push(Row::Toggle {
+                label: warn("prop.recursive"),
+                on: pr.recursive,
+                set: with(st, |n| n.perms.recursive = !pr.recursive),
+                warn: true,
+            });
+        }
         ActionId::Perms => {
             let key = st.perms.preset_key();
             for p in PermSettings::presets() {
