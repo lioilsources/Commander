@@ -87,7 +87,7 @@ Rozhodnutí: `docs/decisions/F4-archives.md`.
 - [x] okna systému u hlavního okna: umístění, kaskáda, posun s hlavním oknem, přichycení, paměť polohy
 - [x] „Zavřít všechna okna" ve frontě
 - [ ] HEIC: test dekodérů na 200 fotkách z iPhonu (potřebuje Ol1novy fotky)
-- [ ] okna vždy nad hlavním oknem (nativní úroveň okna, F6)
+- [x] okna nad hlavním oknem, dokud je Commander aktivní; připnutá nad vším
 - [ ] odkladiště jako samostatné okno (zůstává vnořené, viz rozhodnutí)
 - [ ] dogfood
 
