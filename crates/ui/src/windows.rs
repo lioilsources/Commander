@@ -43,6 +43,8 @@ pub struct WinState {
     pub zoom: f32,
     pub pan: Vec2,
     pub pinned: bool,
+    /// The window's level as last set: above others or normal.
+    pub on_top: bool,
     /// The time-line knob while it is being dragged.
     pub scrub: Option<f64>,
 }
@@ -147,6 +149,7 @@ pub(crate) fn windows(s: &mut CommanderUi, ctx: &egui::Context) {
     s.last_main = Some(main.min);
     let wins = s.model.windows.clone();
     s.win_state.retain(|id, _| wins.iter().any(|w| w.id == *id));
+    let mut focused = ctx.input(|i| i.viewport().focused) == Some(true);
     let mut intents: Vec<Intent> = vec![];
     for (nth, w) in wins.iter().enumerate() {
         let pinned = matches!(w.kind, WinKind::Media { pinned: true, .. });
@@ -179,15 +182,18 @@ pub(crate) fn windows(s: &mut CommanderUi, ctx: &egui::Context) {
         if placed && main_moved && !ctx.embed_viewports() {
             ctx.send_viewport_cmd_to(vid, ViewportCommand::OuterPosition(want));
         }
-        // Připínáček: above every application (plan 8.6).
-        let level = if pinned { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
+        // Always above the main window while Commander is in use; above every application
+        // only when pinned (plan 8.6).
+        let top = on_top(pinned, s.app_focused);
+        let level = if top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
         if !placed {
             b = b.with_window_level(level);
-        } else if s.win_state.get(&w.id).is_some_and(|st| st.pinned != pinned) {
+        } else if s.win_state.get(&w.id).is_some_and(|st| st.on_top != top) {
             ctx.send_viewport_cmd_to(vid, ViewportCommand::WindowLevel(level));
         }
         if let Some(st) = s.win_state.get_mut(&w.id) {
             st.pinned = pinned;
+            st.on_top = top;
         }
         let mut out = WinOut::default();
         if ctx.embed_viewports() {
@@ -213,11 +219,13 @@ pub(crate) fn windows(s: &mut CommanderUi, ctx: &egui::Context) {
         } else {
             ctx.show_viewport_immediate(vid, b, |ui, _class| {
                 out = content(s, ui, w);
-                let i = ui.ctx().input(|i| (i.viewport().close_requested(), i.viewport().outer_rect));
+                let i = ui.ctx().input(|i| (i.viewport().close_requested(), i.viewport().outer_rect, i.viewport().focused));
                 out.close |= i.0;
                 out.rect = i.1;
+                out.focused = i.2 == Some(true);
             });
         }
+        focused |= out.focused;
         let st = s.win_state.entry(w.id).or_default();
         st.placed = true;
         if let Some(r) = out.rect {
@@ -241,6 +249,8 @@ pub(crate) fn windows(s: &mut CommanderUi, ctx: &egui::Context) {
         }
         intents.extend(out.intents);
     }
+    // Seen next frame: a window that just became active turns its siblings on top.
+    s.app_focused = focused;
     for i in intents {
         s.apply(i);
     }
@@ -252,6 +262,14 @@ struct WinOut {
     close: bool,
     fullscreen: bool,
     rect: Option<Rect>,
+    focused: bool,
+}
+
+/// A window floats above others while Commander is the active application (so it never hides
+/// behind the main window) or when it is pinned; otherwise it is an ordinary window and does
+/// not cover other applications.
+pub fn on_top(pinned: bool, app_focused: bool) -> bool {
+    pinned || app_focused
 }
 
 fn content(s: &mut CommanderUi, ui: &mut egui::Ui, w: &Win) -> WinOut {
@@ -673,6 +691,13 @@ mod tests {
         // No room beside: over the main window's top-right corner.
         let wide = Rect::from_min_size(pos2(0.0, 0.0), vec2(2400.0, 1400.0));
         assert_eq!(place(wide, monitor, size, 0), vec2(2400.0 - 640.0 - 24.0, 24.0));
+    }
+
+    #[test]
+    fn windows_float_only_while_commander_is_in_use_or_pinned() {
+        assert!(on_top(false, true));
+        assert!(!on_top(false, false));
+        assert!(on_top(true, false));
     }
 
     #[test]

@@ -15,9 +15,10 @@
      není 360 bodů, jde přes pravý horní roh. Další okna se kaskádují o 32 bodů. Poloha a
      velikost posledního zavřeného okna každého druhu se ukládá (tabulka `windows`).
    - **Minimalizace hlavního okna** okna skryje; s obnovením se vrátí.
-4. **„Vždy nad hlavním oknem" zatím neplatí přesně.** egui neumí dceřiné okno systému,
-   takže kliknutí do hlavního okna ho může překrýt. Řeší se v F6 spolu s připínáčkem
-   (úroveň okna přes `objc2-app-kit`, `windows`, `x11rb`).
+4. **„Vždy nad hlavním oknem"** bez nativních API: dokud je Commander aktivní aplikace (zaměřené
+   hlavní okno nebo kterékoli jeho okno), mají okna náhledu a galerie úroveň „nad ostatními",
+   takže je kliknutí do hlavního okna nepřekryje. Po přepnutí do jiné aplikace se vrátí na
+   normální úroveň a cizí aplikace nezakrývají. Připnutá okna (F6) zůstávají nahoře vždy.
 5. **Odkladiště zůstává vnořené** v hlavním okně (plan 7.5 to dovoluje). Tah záložky košíku
    mezi okny potřebuje řadič tahu přes víc viewportů a globální polohu kurzoru
    (`Platform::global_cursor_pos`). To je samostatná práce, která by zdržela otevírání

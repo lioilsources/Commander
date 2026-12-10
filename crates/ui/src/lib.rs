@@ -303,6 +303,8 @@ pub struct CommanderUi {
     pub media: Option<Box<dyn windows::MediaSource>>,
     pub(crate) win_state: windows::WinStates,
     pub(crate) last_main: Option<Pos2>,
+    /// The main window or one of Commander's own windows has the focus.
+    pub(crate) app_focused: bool,
     /// The archive password while it is typed; cleared when sent.
     pub(crate) password_buf: String,
 }
@@ -333,6 +335,7 @@ impl CommanderUi {
             media: None,
             win_state: HashMap::new(),
             last_main: None,
+            app_focused: false,
             password_buf: String::new(),
         }
     }
